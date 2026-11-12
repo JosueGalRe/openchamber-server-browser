@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, createServiceHost } from '@openchamber/sdk';
 import { createBrowserManager } from './browser-manager.js';
 import { createBrowserRuntime } from './browser-runtime.js';
+import { removeAbandonedProfiles } from './chrome-process.js';
 import { loadConfig } from './config.js';
 import { createDevServerScanner } from './dev-servers.js';
 import { createService } from './service.js';
@@ -29,6 +30,7 @@ export const startService = async ({
     throw new Error('OPENCHAMBER_SERVICE_TOKEN is required');
   }
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
+  if (!runtime) await removeAbandonedProfiles();
   // One scanner serves every scope; it caches the listener table briefly.
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
   // Outside OpenChamber, as in tests, there is no host to call back.

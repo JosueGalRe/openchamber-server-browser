@@ -3640,6 +3640,7 @@ var require_websocket_server = __commonJS({
 });
 
 // src/main.js
+import fs5 from "node:fs";
 import path3 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -6579,6 +6580,30 @@ var probeVersion = async (endpoint) => {
     cdp.close();
   }
 };
+var PROFILE_PREFIX = "openchamber-server-browser-";
+var removeAbandonedProfiles = async ({ platform = process.platform, root = os.tmpdir(), files = fs.promises, now = Date.now(), minAgeMs = 6e4 } = {}) => {
+  if (platform !== "win32") return [];
+  const removed = [];
+  let entries;
+  try {
+    entries = await files.readdir(root, { withFileTypes: true });
+  } catch {
+    return removed;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(PROFILE_PREFIX)) continue;
+    const directory = path.join(root, entry.name);
+    try {
+      const { birthtimeMs } = await files.stat(directory);
+      if (now - birthtimeMs < minAgeMs) continue;
+      await files.rm(path.join(directory, "lockfile"), { force: true });
+      await files.rm(directory, { recursive: true, force: true });
+      removed.push(directory);
+    } catch {
+    }
+  }
+  return removed;
+};
 var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3 } = {}) => {
   let launchPromise = null;
   let child = null;
@@ -6611,7 +6636,7 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
   };
   const launch = async () => {
     const binary = resolveChromePath(chromePath);
-    profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "openchamber-server-browser-"));
+    profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), PROFILE_PREFIX));
     await fs.promises.chmod(profileDir, 448);
     const userAgent = await userAgentArgs(binary);
     const extension = extensionSetup(extensions);
@@ -7742,6 +7767,15 @@ var parseAllowedNetwork = (value, index) => {
   }
   return Object.freeze({ cidr: value.cidr, address: cidr[1], prefix, ports: parsePorts(value.ports, label) });
 };
+var MAX_IDLE_MINUTES = 24 * 60;
+var MAX_SCOPES = 16;
+var parseBound = (value, label, max) => {
+  if (value === void 0) return null;
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    throw new Error(`${label} must be a whole number from 1 to ${max}`);
+  }
+  return value;
+};
 var extensionRootFrom = (entryUrl) => path2.resolve(path2.dirname(fileURLToPath(entryUrl)), "..");
 var parseConfig = (value) => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -7766,6 +7800,8 @@ var parseConfig = (value) => {
   if (value.extensions !== void 0 && !Array.isArray(value.extensions)) {
     throw new Error("config.extensions must be an array of extension folder paths");
   }
+  const idleMinutes = parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
+  const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
   const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
   return Object.freeze({
     chromePath: chromePath?.trim() ?? null,
@@ -7773,7 +7809,9 @@ var parseConfig = (value) => {
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
     discoverDevServers: value.discoverDevServers === true,
     noSandbox: value.noSandbox === true,
-    extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry))
+    extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry)),
+    idleMinutes,
+    maxScopes
   });
 };
 var loadConfig = ({ entryUrl = import.meta.url, configPath } = {}) => {
@@ -9195,10 +9233,23 @@ var parsePs = (output) => {
   }
   return processes;
 };
+var parseWin32 = (output) => {
+  const processes = /* @__PURE__ */ new Map();
+  for (const line of String(output ?? "").split(/\r?\n/)) {
+    const match2 = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
+    if (match2) processes.set(Number(match2[1]), { parent: Number(match2[2]), bytes: Number(match2[3]) });
+  }
+  return processes;
+};
+var WIN32_PROCESS_QUERY = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,PrivatePageCount | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId,$_.ParentProcessId,$_.PrivatePageCount }";
 var createMemoryReader = ({ platform = process.platform, spawn: spawn2 = spawnProcess2, files = fs4 } = {}) => async (roots) => {
   if (platform === "darwin") {
     const output2 = await runCommand(spawn2, "top", ["-l", "1", "-stats", "pid,ppid,mem"]);
     return output2 === null ? null : treeBytes(parseTop(output2), roots);
+  }
+  if (platform === "win32") {
+    const output2 = await runCommand(spawn2, "powershell", ["-NoProfile", "-NonInteractive", "-Command", WIN32_PROCESS_QUERY]);
+    return output2 === null ? null : treeBytes(parseWin32(output2), roots);
   }
   if (platform !== "linux") return null;
   const output = await runCommand(spawn2, "ps", ["-A", "-o", "pid=,ppid="]);
@@ -9827,11 +9878,14 @@ var startService = async ({
     throw new Error("OPENCHAMBER_SERVICE_TOKEN is required");
   }
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
+  if (!runtime) await removeAbandonedProfiles();
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
   const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
   const browserRuntime = runtime ?? createBrowserManager({
     createRuntime: () => createBrowserRuntime({ ...config, devServers }),
-    ...marks ? { onSessionsChanged: marks.sync } : {}
+    ...marks ? { onSessionsChanged: marks.sync } : {},
+    ...config.idleMinutes ? { idleMs: config.idleMinutes * 6e4 } : {},
+    ...config.maxScopes ? { maxScopes: config.maxScopes } : {}
   });
   const service = createService({
     runtime: browserRuntime,
@@ -9841,7 +9895,18 @@ var startService = async ({
   await service.listen();
   return service;
 };
-var isMain = process.argv[1] && path3.resolve(process.argv[1]) === fileURLToPath2(import.meta.url);
+var samePath = (left, right) => {
+  const real = (value) => {
+    try {
+      return fs5.realpathSync.native(value);
+    } catch {
+      return path3.resolve(value);
+    }
+  };
+  const [a, b] = [real(left), real(right)];
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+};
+var isMain = Boolean(process.argv[1]) && samePath(process.argv[1], fileURLToPath2(import.meta.url));
 if (isMain) {
   startService().then((service) => {
     let stopping = false;
