@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, createServiceHost } from '@openchamber/sdk';
+import { createBasicAuthStore, runBasicAuthCommand } from './basic-auth.js';
 import { createBrowserManager } from './browser-manager.js';
 import { createBrowserRuntime } from './browser-runtime.js';
 import { removeAbandonedProfiles } from './chrome-process.js';
@@ -35,8 +36,16 @@ export const startService = async ({
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
   // Outside OpenChamber, as in tests, there is no host to call back.
   const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
+  // The intake route and config.json's credentials are shared; credentials the
+  // user hands over belong to the scope whose page asked, and go when it closes.
+  // Without either in config.json, no tab pauses its documents for it.
+  const basicAuth = createBasicAuthStore({ entries: config.basicAuth, handover: config.basicAuthHandover });
+  // A desktop host runs the service with its own Electron binary, which would
+  // start the app instead of the command; plain `node` is the fallback.
+  const nodePath = /^node(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : 'node';
+  const authCommand = { nodePath, entryPath: fileURLToPath(import.meta.url) };
   const browserRuntime = runtime ?? createBrowserManager({
-    createRuntime: () => createBrowserRuntime({ ...config, devServers }),
+    createRuntime: () => createBrowserRuntime({ ...config, devServers, basicAuth: basicAuth.enabled ? basicAuth.scope() : null, authCommand }),
     ...(marks ? { onSessionsChanged: marks.sync } : {}),
     ...(config.idleMinutes ? { idleMs: config.idleMinutes * 60_000 } : {}),
     ...(config.maxScopes ? { maxScopes: config.maxScopes } : {}),
@@ -45,8 +54,11 @@ export const startService = async ({
     runtime: browserRuntime,
     token,
     port: readPort(env.OPENCHAMBER_SERVICE_PORT),
+    // The intake route exists only while the hand-over is on.
+    basicAuth: config.basicAuthHandover ? basicAuth : null,
   });
-  await service.listen();
+  const address = await service.listen();
+  if (address) basicAuth.setIntakeBase(`http://${address.host}:${address.port}`);
   return service;
 };
 
@@ -66,7 +78,9 @@ const samePath = (left, right) => {
 
 const isMain = Boolean(process.argv[1]) && samePath(process.argv[1], fileURLToPath(import.meta.url));
 
-if (isMain) {
+if (isMain && process.argv[2] === 'basic-auth') {
+  runBasicAuthCommand(process.argv.slice(3)).then((code) => { process.exitCode = code; });
+} else if (isMain) {
   startService().then((service) => {
     let stopping = false;
     const stop = () => {

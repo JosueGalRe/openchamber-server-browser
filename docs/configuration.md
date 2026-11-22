@@ -80,6 +80,30 @@ A chat's browser closes after five minutes unused, and at most four chats have o
 - `idleMinutes` is a whole number from 1 to 1440. OpenChamber stops an unattended browser provider after ten minutes without actions, which closes every browser, so a value above 10 holds only while a panel is open or the agent keeps acting. Closing a browser still removes its profile, cookies, and sign-ins.
 - `maxScopes` is a whole number from 1 to 16. Each browser is a Chrome process of its own, so each one adds Chrome's memory.
 
+## HTTP authentication
+
+Headless Chrome shows no sign-in dialog, so a site that asks for HTTP authentication (Basic, Digest, NTLM) shows only its refusal page. The service answers the challenge itself when it has a username and password for the site's origin. It gets them in two ways, and both are off until `config.json` turns one on: only then does each tab pause its page loads to catch a challenge.
+
+**From `config.json`**, for a site the browser should always sign in to:
+
+```json
+{
+  "basicAuth": [
+    { "origin": "https://intranet.example:8443", "username": "ada", "passwordFile": "/home/ada/.secrets/intranet" }
+  ]
+}
+```
+
+- `origin` is an http(s) origin without a path. `passwordFile` is an absolute path. The service reads the file at each challenge, so a changed password needs no restart. One trailing line break is dropped.
+- OpenChamber starts the service without the host's environment variables, so a password comes from a file, not from a variable.
+
+**From the user, through the agent**, with `"basicAuthHandover": true`. When the page in a tab asks and the service has nothing for its origin, the agent finds a notice in `consoleProblems` of `browser.open` and `browser.snapshot`. The notice names the origin, a one-time address on the service, and the command that hands credentials over: `node <extension>/service/main.js basic-auth <address>`, reading `SERVER_BROWSER_USERNAME` and `SERVER_BROWSER_PASSWORD`. The agent runs it with OpenChamber's `openchamber_secret` tool (`secret.run`), so the user types the password on a private card and the agent never sees it. The agent then opens the page again.
+
+- Only the page itself can ask. A frame inside it that asks for a sign-in gets the refusal, and the agent hears nothing of it.
+- Credentials the user hands over belong to that chat's browser and go when it closes. Another chat asks again; the card can remember the fields, so that takes one click.
+- When the site refuses them, the service forgets them and the notice says so.
+- The one-time address works once, for 15 minutes, and only for the origin and the chat that asked.
+
 ## Chrome
 
 The service looks for Chrome or Chromium 109 or newer in standard locations. If it finds none, or picks the wrong one, set the path:

@@ -5,7 +5,7 @@ import { networkGrants, originGrants, parseConfig } from '../src/config.js';
 test('defaults to no private origin grants', () => {
   const config = parseConfig({});
 
-  assert.deepEqual(config, { chromePath: null, allowedOrigins: [], allowedNetworks: [], discoverDevServers: false, noSandbox: false, extensions: [], idleMinutes: null, maxScopes: null });
+  assert.deepEqual(config, { basicAuth: [], basicAuthHandover: false, chromePath: null, allowedOrigins: [], allowedNetworks: [], discoverDevServers: false, noSandbox: false, extensions: [], idleMinutes: null, maxScopes: null });
   assert.deepEqual(originGrants(config.allowedOrigins), []);
 });
 
