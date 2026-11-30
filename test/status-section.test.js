@@ -190,3 +190,23 @@ test('closes the browser a Close button names, and refuses one that is gone', as
   assert.deepEqual(closed, [scopes[1].id]);
   await assert.rejects(section.act('close-0000000000000000'), /already closed/);
 });
+
+test('samples and counts shared project Chrome once across chat rows', async () => {
+  const state = { scopes: [scope('a', { chromePid: 10 }), scope('b', { chromePid: 10 }), scope('c', { chromePid: 20 })] };
+  const status = createStatusSection({
+    runtime: { state: () => state },
+    readMemory: async (pids) => {
+      assert.deepEqual(pids, [10, 20]);
+      return new Map([[10, 100 * MIB], [20, 200 * MIB]]);
+    },
+  });
+  const view = await status.view('/repo');
+  assertValid(view);
+  const [chrome, a, b, c] = view.rows;
+  assert.equal(chrome.value, '300 MB');
+  assert.match(chrome.tooltip, /2 browsers/);
+  assert.equal(a.value, undefined);
+  assert.equal(b.value, undefined);
+  assert.match(a.tooltip, /Chrome shared by this project/);
+  assert.equal(c.value, '200 MB');
+});

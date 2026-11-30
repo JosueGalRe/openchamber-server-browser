@@ -41,7 +41,7 @@ const pageSocketUrl = (browserEndpoint, targetId) => {
 // reaches the tab only through this relay and its policy. That context's proxy
 // lets the relay through and sends everything else the frontend loads or opens
 // through the scope's egress policy.
-export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) => {
+export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, sharedProfile, onCopy }) => {
   let relayStart = null;
   let relay = null;
   let contextStart = null;
@@ -62,7 +62,7 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
       return;
     }
     current.link?.close();
-    const policy = createDevToolsPolicy({ browserContextId: scopeContextId, targetId: current.targetId });
+    const policy = createDevToolsPolicy({ browserContextId: current.browserContextId, targetId: current.targetId, sharedProfile });
     const upstream = new WebSocket(pageSocketUrl(endpoint, current.targetId), { maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
     const queued = [];
     const link = {
@@ -160,18 +160,21 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
     },
     async open(targetId, { size, colorScheme = null }) {
       await close();
-      const current = { targetId, token: crypto.randomBytes(32).toString('hex'), created: null, frontendTargetId: null, page: null, link: null };
+      const browserContextId = sharedProfile
+        ? (await cdp.send('Target.getTargetInfo', { targetId })).targetInfo.browserContextId
+        : scopeContextId;
+      const current = { targetId, browserContextId, token: crypto.randomBytes(32).toString('hex'), created: null, frontendTargetId: null, page: null, link: null };
       session = current;
       const stillOpening = () => {
         if (session !== current) throw new Error('DevTools closed while opening');
       };
       const port = await ensureRelay();
       stillOpening();
-      const browserContextId = await ensureContext(port);
+      const frontendContextId = await ensureContext(port);
       stillOpening();
       current.created = cdp.send('Target.createTarget', {
         url: `devtools://devtools/bundled/inspector.html?ws=127.0.0.1:${port}/devtools/${current.token}`,
-        browserContextId,
+        browserContextId: frontendContextId,
         // A window of its own keeps the inspected tab painting for DevTools' screencast.
         newWindow: true,
         background: true,
@@ -221,6 +224,11 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
     async dispose() {
       stopCopies();
       await close();
+      const frontendContext = await contextStart?.catch(() => null);
+      if (frontendContext && cdp.isOpen) {
+        await cdp.send('Target.disposeBrowserContext', { browserContextId: frontendContext }).catch(() => {});
+      }
+      await relayStart?.catch(() => {});
       for (const client of relay?.clients ?? []) client.terminate();
       await new Promise((resolve) => (relay ? relay.close(() => resolve()) : resolve()));
     },

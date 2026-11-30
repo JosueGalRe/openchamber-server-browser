@@ -30,13 +30,13 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
 
 ## Scopes and lifetime
 
-Each authoritative `{ directory, sessionId }` pair gets its own Chrome process and temporary profile, with its own cookies, storage, form state, and history. Calls missing either field fail closed instead of reusing another chat's browser.
+Each authoritative `{ directory, sessionId }` pair gets its own tab scope. Scopes within one Git project, including its worktrees, share one Chrome process and persistent cookies and site storage. Separate projects have independent profiles. Browser calls require both context fields.
 
 - **At most four scopes.** At the limit, the scope unused for longest makes room once it has been idle for a minute. If every scope was active in the last minute, the new chat's action fails with an explanation.
-- **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it. That removes its profile and sign-ins.
+- **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it. This closes the scope’s tabs. Chrome exits once the last scope using the project profile closes.
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
-- **Stopping.** Stopping or restarting the service stops every Chrome first and then removes its profiles, within the five seconds OpenChamber waits before killing the service. OpenChamber stops an unattended browser provider after ten minutes without actions; an open panel keeps it running.
-- **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart.
+- **Stopping.** The service asks Chrome to close gracefully so it can flush profile data. OpenChamber may stop an unattended browser provider.
+- **Persistence.** The next browser action reuses the profile on disk. Tab restoration and session-only cookies depend on Chrome and the site.
 
 The first scope becomes visible automatically, and when the visible scope closes, expires, or crashes, the one used most recently takes its place. After that, the dock follows the chat you open in OpenChamber when that chat has a browser, and its session picker, shown once there are two or more, picks any live scope. Agent work in another chat continues in that chat's browser without moving the viewer.
 
@@ -110,16 +110,16 @@ The dock's error and warning count opens a list of the visible tab's latest 50 e
 
 From OpenChamber 2.5.2, a chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
 - **Chrome**: the memory of every server browser, across all projects, with a chart of the last half hour.
-- **One line per browser in the project**:
+- **One line per chat scope for the current directory**:
   - the visible tab's title;
   - a dot: amber while the agent works, the accent color while you hold control, green when idle;
   - the page's error or warning count;
-  - its memory, when there is more than one browser;
+  - its memory when there are multiple browser processes and the scope is the sole user of its Chrome;
   - a tooltip with the address, tab count, and chat.
-- **Close**: stops that browser after a second, confirming click, even in the middle of an agent action, which then fails. Its tabs, cookies, and sign-ins go with it.
+- **Close**: closes that chat scope after a second, confirming click. The project’s profile stays on disk.
 
 How it behaves:
-- **Project, not chat.** OpenChamber tells the section which project the chat is in, not which chat, so the section lists every browser in the project.
+- **Scope list.** OpenChamber sends the active directory. The section lists its chat scopes. The global total counts each Chrome process once, including when several scopes use it.
 - **Memory.** Resident sizes would count the Chromium code that all of Chrome's processes share once per process, about three times the real figure.
   - On macOS the service reads the physical footprint Activity Monitor shows, with `top`. That costs about half a second of CPU, so it samples every 30 seconds, and again when a browser opens or closes.
   - On Linux it reads each process's proportional size from `/proc`, which needs kernel 4.14 or newer.

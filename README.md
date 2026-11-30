@@ -1,97 +1,103 @@
 # Server Browser for OpenChamber
 
-A real Chrome that runs on your OpenChamber server, shared by you and your agents. The agent browses with OpenChamber's `openchamber_web` tool. You watch the same page in a panel, step in when it needs a person (a sign-in, a captcha, a tricky form), and hand it back. Cookies, sign-ins, and form values carry over. You can also open Chrome DevTools on the page.
+[Русская документация](README.ru.md)
 
-![The Server Browser panel showing a page and Chrome DevTools side by side](docs/images/panel-devtools.png)
+**Version:** `0.10.0-dev.1` · **Status:** experimental; manual authentication and host-level recovery are not yet fully verified.
 
-> **Experimental.** It works day to day but is still being checked across platforms. Each [release](https://github.com/JosueGalRe/openchamber-server-browser/releases) says what changed and what was tested.
+Server-side Chrome for OpenChamber. Agents use the `openchamber_web` tool; a person can view the **same browser page** in the Server Browser panel, sign in, and hand control back. Chrome runs on the OpenChamber **server**, independently of a Windows desktop client.
 
-## What you can do
+This fork adds **persistent authentication per project**, rather than the temporary per-chat profiles in the [original extension](https://github.com/JosueGalRe/openchamber-server-browser). It builds on the original extension's browser-provider and shared-surface implementation, with attribution in [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-- **Watch the agent work**, live, in the Server Browser panel.
-- **Take over at any moment** by clicking or typing in the page. The agent waits until you hand control back.
-- **Browse yourself** with tabs, an address bar, back, forward, reload, and phone, tablet, or desktop sizes.
-- **Debug with Chrome DevTools**: Elements, Console, Network, and the rest, for the page you are looking at.
-- **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins.
-- **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. This needs OpenChamber 2.5.2 or newer.
-- **Use it from your phone** in OpenChamber's mobile app or a phone's browser. This needs OpenChamber 2.7.1 or newer.
+## Requirements and installation
 
-## Requirements
+- OpenChamber **2.0.1+**, with the Server Browser extension API (some agent actions require OpenChamber 2.5+).
+- Google Chrome or Chromium **109+** on the **OpenChamber host**. Embedded DevTools require a full Chrome or Chromium build.
+- OpenChamber **2.5.2+** for Work Status and **2.7.1+** for the mobile panel and inspector.
+- A host service runtime supporting **Node.js 22+** for development. Git is used for identifying common repositories/worktrees.
+- An approved extension service permission. Headless Chrome does not require a local monitor or Windows client.
 
-- OpenChamber 2.0.1 or newer.
-- Google Chrome or Chromium installed on the machine where OpenChamber runs. That is the server, which is your own computer only if OpenChamber runs there.
+In **Settings → Extensions → Add**, paste:
 
-## Install
+```text
+https://github.com/gest0r1/openchamber-server-browser----.git
+```
 
-1. In OpenChamber, open **Settings → Extensions** and install from `https://github.com/JosueGalRe/openchamber-server-browser`, or install the ZIP from a [release](https://github.com/JosueGalRe/openchamber-server-browser/releases).
-2. Approve its service. It is what starts Chrome on the server.
-3. Under **Settings → General → OpenChamber Tools → Browser provider**, select **Server Browser**.
-4. In a chat, ask the agent to open a page. Then open **Server Browser** from the panel rail.
+This installs the repository's default **`main`** branch directly from GitHub. OpenChamber downloads the source and starts the **prebuilt** `service/main.js`; manual cloning and building are unnecessary. If the original Server Browser is already installed, choose **Replace/Reinstall** for the same extension ID and review any newly requested permissions (including `git`). Then select **Server Browser** in **Settings → General → OpenChamber Tools → Browser provider**.
 
-To update, use **Update** in Settings → Extensions when a new version is offered, and back up your `config.json` first if you made one. The release notes say whether you need to approve the service again.
+For testing a non-default branch, append `#branch-name` to the `.git` URL. Git-installed extension updates track the selected ref and compare the version in `package.json`. A browser-provider service starts on demand; normally neither a Windows client nor the OpenChamber host needs restarting after installation.
 
-## Using it
+## First login and agent workflow
 
-### Let the agent browse
+1. Open the intended **project and chat** in OpenChamber.
+2. Ask the agent: “Use `openchamber_web` with `browser.open` to open https://example.com and stop. I will sign in manually.”
+3. The **Server Browser** panel shows the server-side page. Click/type inside the panel to take control, sign in, then select **Hand back to agent**. The host refuses agent actions while you hold control.
+4. Open a **new chat within the same project** and visit the same site with `openchamber_web`. Cookies and LocalStorage are shared with the first chat.
+5. Switch to a different project to check that the browser session is separate.
 
-Ask in a chat, for example "Open https://example.com and tell me what it says." The agent uses `openchamber_web`, and the page appears in the Server Browser panel. To start the browser yourself, open the panel and click **Open for this chat**.
+Opening the panel alone does **not** start Chrome. The panel offers **Open for this chat** when it receives a valid current project directory and session ID; otherwise the first agent browser action starts it. The address bar and controls stay disabled until a scope exists. OpenCode desktop's built-in `browser.*` tools are different; on a web host, agents must use `openchamber_web`.
 
-### Take over and hand back
+A site may still require login again when its cookies expire or it stores authentication only in SessionStorage, revokes tokens server-side, or has SSO/2FA requirements. Persistent profiles cannot bypass the site's authentication policy.
 
-- **Taking over.** Click, type, scroll, or paste in the page and you have control; that first click also reaches the page.
-- **While you hold control**, the agent's browser actions wait. Click **Hand back to agent** when you are done.
-- **Copy and paste.** Copy with Cmd/Ctrl+C or by right-clicking and choosing Copy. Double-click selects a word and triple-click a line. Paste works as usual.
+## Project profiles and lifecycle
 
-### Inspect with Chrome DevTools
+- **Git repository:** project identity is derived from the canonical **common Git directory**. All worktrees of that repository share **one profile**.
+- **Non-Git directory:** identity is derived from its canonical absolute path. Moving or renaming a directory may create a different identity.
+- **Different projects:** independent Chrome processes, profiles, cookies, LocalStorage, and target ownership.
+- **Different chats in one project:** share Chrome authentication but own **separate tabs**. One chat is not allowed to act on another chat's target through the extension API.
+- **Storage:** `~/.local/share/openchamber-server-browser/profiles/<sha256-project-id>/` by default (resolved from the server user's home). The profile directory is mode `0700`, is **not** placed in Git, and is preserved when Chrome or the extension stops normally.
+- **Scope limits:** at most four live chat scopes; an idle scope closes after five minutes. A scope may be evicted to make room once inactive long enough. An unattended host-managed provider service can also be stopped by OpenChamber. These events close tabs and Chrome, **not** the persistent profile.
+- **Restart:** a later request launches Chrome with the saved project profile. Open tabs, temporary JS state, transient SessionStorage, and history are **not** guaranteed to be restored.
 
-Click the `</>` button in the toolbar. You get the page on the left and DevTools on the right. Clicking and highlighting work on both sides. Click `</>` again to go back to the page. When the panel is narrow, maximize it, or hide the page pane from DevTools' own toolbar.
+On restart, the extension clears a stale Chrome `DevToolsActivePort` before launching a new process, rejects a profile already used by a live Chrome, clears failed startup state, and attempts a fresh Chrome start after an unexpected exit. The *next browser action* starts recovery; an interrupted action is **not** automatically replayed. Diagnostic logs include the Chrome exit code/signal without profile data.
 
-For a quick look instead, the error count inside the address bar lists the page's errors and warnings. **Browser inspector**, under **Extension pages** in the sidebar, shows the console and network requests.
+## Configuration and local-network security
 
-### On your phone
-
-Server Browser is a tab of the workspace panel, next to Work status, Git, and Files. **Settings → General → Workspace panel tabs** orders or hides it. Tap the page to take control. To type into the page, tap its field, then the keyboard button in the toolbar. **Browser inspector** is under **More** in the sessions list.
-
-### Open a local development server
-
-Local and private addresses, such as `localhost:3000` or `192.168.1.20`, are blocked by default. To allow yours, create a `config.json` in the extension's installed folder; the blocked-address page shows its exact path:
+The extension loads an optional `config.json` located in its installation directory (copy `config.example.json`). This file may need to be backed up when replacing the installed extension. Restart **the extension service** after editing the configuration.
 
 ```json
 {
-  "allowedOrigins": ["http://localhost:3000"]
+  "profileRoot": "/absolute/path/to/server-browser/profiles",
+  "allowedOrigins": ["http://127.0.0.1:3000", "http://localhost:3000"],
+  "allowedNetworks": [{ "cidr": "192.168.1.0/24", "ports": [3000, "5173-5199"] }],
+  "discoverDevServers": false
 }
 ```
 
-Or add `"discoverDevServers": true` to allow any development server running on the server. Restart the extension after editing the file. [Configuration](docs/configuration.md) covers the other options and what each one allows.
+`profileRoot` must be an **absolute server path**; omit it to use the default. `allowedOrigins` grants exact host/port origins. `allowedNetworks` permits narrowly scoped private IPv4 blocks and ports. Internal and loopback addresses are **blocked by default**; do not casually permit metadata, administrative or unrelated service ports. `discoverDevServers: true` discovers eligible active loopback development listeners, but widens the attack surface; keep it **false** unless necessary. The allowlist proxy is attached to each **project Chrome process**, not a temporary incognito context.
+
+**Security boundary:** Chrome profiles hold authentication material. Protect server access, filesystem backups, and the account running OpenChamber. Project separation is at the browser profile/extension API layer, **not an OS-level sandbox** against malicious code running as the same user. Never commit `config.json` with secrets or the profile directory. To revoke a saved login, log out on the website; for complete local deletion, stop the extension service and remove only that project's profile directory after confirming its identity.
+
+## Features and limitations
+
+The toolbar includes Chrome DevTools for the selected tab and a touch keyboard on phones. Browser inspector shows the selected page's console and network requests and can run JavaScript in that page. The Work Status section shows chat activity and process memory. Closing a chat there leaves the project Chrome running while another chat is using it.
+
+See [How it works](docs/how-it-works.md), [Configuration](docs/configuration.md), [Security](docs/security.md) and [Development](docs/development.md). The project profile is configurable. The UI shows one active chat at a time, and saved sign-ins remain subject to the site's authentication policy.
 
 ## Troubleshooting
 
-| You see | What to do |
+| Symptom | Check / action |
 | --- | --- |
-| A page saying the address is blocked | Allow it in `config.json` as above, then restart the extension. |
-| The agent says the user controls the browser | You took control by clicking in the page. Click **Hand back to agent**. |
-| The agent's `browser.tabs.open` or another `browser.*` tool fails with `browser.disconnected` | Those are OpenCode's own browser tools. Ask the agent to use `openchamber_web`. |
-| The panel asks you to open the chat's browser, and the toolbar is greyed out | This chat has no browser yet. Click **Open for this chat** or ask the agent to open a page. |
-| "Chrome or Chromium was not found" | Add `"chromePath": "/path/to/chrome"` to `config.json`. |
-| A dropdown (`<select>`) does not open | Chrome draws those menus outside the page. Turn on the last toolbar button, "Show native select menus". |
-| Copy shows a notification instead of copying | Click its **Copy** button. Your browser did not let OpenChamber write the clipboard directly. |
+| Panel says “Ask the agent to open a page” | Open a real project/chat and call `openchamber_web → browser.open`, or click **Open for this chat** when available. |
+| Agent says the user has control | Release control in the browser panel before retrying. |
+| `ECONNREFUSED 127.0.0.1:<port>` | Determine whether the port is a **Chrome DevTools endpoint** or the **extension service**. Different ports are normal. Check the Chrome process, extension status and service logs. The service attempts to restart Chrome on the next action. |
+| Panel says “Extension service stopped” | Check permission/enablement and the extension service health; restart the extension via Settings if necessary. Restart OpenChamber only when the host cannot recover. |
+| Site asks to sign in again | Check the correct project/worktree identity, server-side cookie expiration, and whether the site uses SessionStorage-only authentication. |
+| Local development server is blocked | Add only the needed `allowedOrigins`, then restart the extension service. |
 
-## Good to know
+A failed field test on **2026-11-01** showed the service answering `/health` while no Chrome process was running and an agent request failed to connect to a stale Chrome DevTools port. The exact reason Chrome exited was **not established**. The retry and stale-port fixes above address confirmed code weaknesses, but full independent recovery still needs a host-level test.
 
-- **Browsers are temporary.** A chat's browser closes after five minutes unused, and its cookies and sign-ins go with it. Restarting OpenChamber does the same.
-- **Up to four chats** can have a browser at once.
-- **The browser runs on the server.** So `localhost` means the server, not your laptop.
-- **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.
-- **Sites see regular Chrome.** That is what lets Google sign-in work, and it also means sites cannot tell that an agent may be driving.
+## Build, tests and current verification
 
-## More
+```sh
+bun install --frozen-lockfile
+bun run build
+bun run test
+bun run check
+bun run package
+```
 
-- [How it works](docs/how-it-works.md): agent actions, tabs, sizes, DevTools, and lifetimes in detail.
-- [Configuration](docs/configuration.md): allowing local servers and networks, discovery, and a custom Chrome.
-- [Security](docs/security.md): what the extension isolates and what it trusts.
-- [Parity and roadmap](docs/parity.md): how this compares with the original Server Browser in [OpenChamber PR #3425](https://github.com/openchamber/openchamber/pull/3425), and what remains.
-- [Development](docs/development.md): building, testing, releasing, and what has been validated.
+The prebuilt service and panel bundles are committed for Git installs. Rebuild them after source changes. Chrome-dependent tests require a working browser. Manual sign-in, restart recovery and mobile operation still need validation in OpenChamber for this update.
 
-## License
+## Source and license
 
-Adapted from OpenChamber under the MIT license. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+Original implementation: [JosueGalRe/openchamber-server-browser](https://github.com/JosueGalRe/openchamber-server-browser), originating from [OpenChamber PR #3425](https://github.com/openchamber/openchamber/pull/3425). MIT — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

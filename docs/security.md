@@ -12,9 +12,9 @@ The service uses OpenChamber's authenticated loopback protocol.
 
 ## Scopes and viewers
 
-Each project/chat pair gets its own Chrome process and temporary profile. Agent calls without both fields fail closed instead of reusing another chat's browser.
+Each project has a separate Chrome process and disk profile. Chats in that project share cookies and site storage but only address their own tabs through the browser API. Agent calls require a project directory and a chat ID.
 
-The visible scope is one selection shared by every viewer. It is a convenience view, not an authorization boundary between mutually untrusted viewers. Only the viewer holding control can use the dock, and input or a dock command made on a picture of an earlier view is refused. Typing from the dock's keyboard button is narrower still: it needs that viewer to hold control, since the text lands wherever the page's focus is. Work Status's **Close** is different: anyone who can see the section can stop a project's browser after a confirming second click, even while another viewer holds control.
+The visible scope is one selection shared by every viewer. It is a convenience view, not an authorization boundary between mutually untrusted viewers. Only the viewer holding control can use the dock, and input or a dock command made on a picture of an earlier view is refused. Typing from the dock's keyboard button is narrower still: it needs that viewer to hold control, since the text lands wherever the page's focus is. Work Status's **Close** is different: anyone who can see the section can close a chat scope after a confirming second click, even while another viewer holds control.
 
 ## Chrome DevTools
 
@@ -31,7 +31,7 @@ DevTools never get raw access to Chrome. The frontend runs in a browser context 
   - the `Browser` domain, other targets, and stream handles it did not hand out;
   - downloads, file uploads and drops from the server's disk, and device-metrics overrides.
 - **Drops the connection:** on navigation to anything but http(s) or `about:blank`.
-- **Binds:** cookie commands to the scope's context.
+- **Refuses:** context-wide cookie operations and browser-wide tracing in a shared project profile.
 
 **The frontend itself:**
 - its own traffic goes through the scope's egress policy, apart from the relay port;

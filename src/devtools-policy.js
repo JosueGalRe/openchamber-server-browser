@@ -67,7 +67,7 @@ const safeNavigation = (params) => {
 // command and event answer { ok: true, message } to forward, { ok: false,
 // response } to answer the frontend instead, or { ok: false } to drop the
 // connection as a protocol violation.
-export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
+export const createDevToolsPolicy = ({ browserContextId, targetId, sharedProfile = false }) => {
   const sessions = new Map();
   const targets = new Set([targetId]);
   const ioHandles = new Map();
@@ -144,6 +144,7 @@ export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
     if (message.sessionId !== undefined && (!isIdentity(message.sessionId) || !sessions.has(message.sessionId))) return reject();
     if (!contextAllowed(message.params)) return reject();
     if (CONTEXT_BOUND_METHODS.has(message.method)) {
+      if (sharedProfile) return deny(message);
       message.params = { ...(message.params ?? {}), browserContextId };
     }
 
@@ -152,7 +153,7 @@ export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
       return message.method === 'Browser.getVersion' ? { ok: true, message } : deny(message);
     }
     if (domain === 'Target') return targetCommandAllowed(message) ? { ok: true, message } : deny(message);
-    if (domain === 'Tracing') return TRACING_METHODS.has(message.method) ? { ok: true, message } : deny(message);
+    if (domain === 'Tracing') return !sharedProfile && TRACING_METHODS.has(message.method) ? { ok: true, message } : deny(message);
     if (domain === 'IO') {
       if (!ioCommandAllowed(message)) return reject();
       if (message.method === 'IO.close') ioHandles.delete(message.params.handle);
@@ -178,7 +179,9 @@ export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
       const params = message.params;
       const info = params?.targetInfo;
       if (!isIdentity(params?.sessionId) || !isIdentity(info?.targetId)) return reject();
-      const related = info.browserContextId === browserContextId || targets.has(info.openerId);
+      const sameContext = info.browserContextId === browserContextId;
+      const related = targets.has(info.openerId)
+        || (sameContext && (!sharedProfile || info.type !== 'page' || targets.has(info.targetId)));
       if (!related) return reject();
       sessions.set(params.sessionId, info.targetId);
       targets.add(info.targetId);

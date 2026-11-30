@@ -3640,7 +3640,7 @@ var require_websocket_server = __commonJS({
 });
 
 // src/main.js
-import path3 from "node:path";
+import path4 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/inspector.js
@@ -5764,7 +5764,7 @@ var probeVersion = async (endpoint) => {
     cdp.close();
   }
 };
-var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) => {
+var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3, profileDir: persistentProfileDir = null, proxyServer = null } = {}) => {
   let launchPromise = null;
   let child = null;
   let profileDir = null;
@@ -5775,7 +5775,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     if (!profileDir) return;
     const directory = profileDir;
     profileDir = null;
-    await fs.promises.rm(directory, { recursive: true, force: true });
+    if (!persistentProfileDir) await fs.promises.rm(directory, { recursive: true, force: true });
   };
   const killChild = () => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -5791,13 +5791,43 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     }
   };
   const waitForExit = (processToWait) => {
-    if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
+    if (!processToWait?.pid || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
     return new Promise((resolve) => processToWait.once("exit", resolve));
   };
   const launch = async () => {
     const binary = resolveChromePath(chromePath);
-    profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "openchamber-server-browser-"));
-    await fs.promises.chmod(profileDir, 448);
+    if (persistentProfileDir) {
+      profileDir = path.resolve(persistentProfileDir);
+      await fs.promises.mkdir(profileDir, { recursive: true, mode: 448 });
+      const stat = await fs.promises.lstat(profileDir);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || process.getuid && stat.uid !== process.getuid()) {
+        throw new Error("Unsafe persistent Chrome profile directory");
+      }
+      await fs.promises.chmod(profileDir, 448);
+    } else {
+      profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "openchamber-server-browser-"));
+      await fs.promises.chmod(profileDir, 448);
+    }
+    const activePortPath = path.join(profileDir, "DevToolsActivePort");
+    if (persistentProfileDir) {
+      let oldEndpoint = null;
+      try {
+        oldEndpoint = parseEndpoint(await fs.promises.readFile(activePortPath, "utf8"));
+      } catch {
+      }
+      if (oldEndpoint) {
+        let activeCdp = null;
+        try {
+          activeCdp = await connectCdp(oldEndpoint, { handshakeTimeoutMs: 1200 });
+        } catch {
+        }
+        if (activeCdp) {
+          activeCdp.close();
+          throw new Error("Chrome profile is already in use by another browser process");
+        }
+      }
+      await fs.promises.rm(activePortPath, { force: true });
+    }
     const userAgent = await userAgentArgs(binary);
     if (closed) throw new Error("Chrome launch was cancelled");
     child = spawn(binary, [
@@ -5809,6 +5839,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
       "--remote-debugging-port=0",
       "--remote-debugging-address=127.0.0.1",
       `--user-data-dir=${profileDir}`,
+      ...proxyServer ? [`--proxy-server=http://${proxyServer}`, "--proxy-bypass-list=<-loopback>"] : [],
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-background-networking",
@@ -5828,11 +5859,17 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     });
     child.once("exit", (code, signal) => {
       if (closed) return;
-      if (!result) exitError = new Error(`Chrome exited during startup (code ${code ?? "null"}, signal ${signal ?? "none"})`);
-      else for (const listener of exitListeners) listener({ code, signal });
+      const detail = `code=${code ?? "null"}, signal=${signal ?? "none"}`;
+      if (!result) {
+        exitError = new Error(`Chrome exited during startup (${detail})`);
+      } else {
+        console.warn(`[server-browser] Chrome stopped unexpectedly (${detail}); recreating on next browser action`);
+        result = null;
+        launchPromise = null;
+        for (const listener of exitListeners) listener({ code, signal });
+      }
     });
     const deadline = Date.now() + startupTimeoutMs;
-    const activePortPath = path.join(profileDir, "DevToolsActivePort");
     let endpoint = null;
     while (!endpoint && Date.now() < deadline) {
       if (closed) throw new Error("Chrome launch was cancelled");
@@ -5846,6 +5883,9 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     if (!endpoint) throw new Error("Timed out waiting for Chrome DevTools readiness");
     const version = await probeVersion(endpoint);
     if (closed) throw new Error("Chrome launch was cancelled");
+    if (exitError || child.exitCode !== null || child.signalCode) {
+      throw exitError ?? new Error("Chrome exited before startup finished");
+    }
     result = { endpoint, version, process: child, profileDir };
     return result;
   };
@@ -5856,6 +5896,8 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
       if (!launchPromise) {
         launchPromise = launch().catch(async (error) => {
           killChild();
+          launchPromise = null;
+          result = null;
           await removeProfile();
           throw error;
         });
@@ -5867,6 +5909,24 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
       closed = true;
       const processToWait = child;
       const exited = waitForExit(processToWait);
+      if (persistentProfileDir && result?.endpoint && processToWait) {
+        let control;
+        try {
+          control = await connectCdp(result.endpoint, { commandTimeoutMs: 1500, handshakeTimeoutMs: 1500 });
+          await Promise.race([
+            control.send("Browser.close").catch(() => {
+            }),
+            new Promise((resolve) => setTimeout(resolve, 1500))
+          ]);
+          await Promise.race([
+            exited,
+            new Promise((resolve) => setTimeout(resolve, 1500))
+          ]);
+        } catch {
+        } finally {
+          control?.close();
+        }
+      }
       killChild();
       await launchPromise?.catch(() => {
       });
@@ -6187,7 +6247,7 @@ var safeNavigation = (params) => {
     return false;
   }
 };
-var createDevToolsPolicy = ({ browserContextId, targetId }) => {
+var createDevToolsPolicy = ({ browserContextId, targetId, sharedProfile = false }) => {
   const sessions = /* @__PURE__ */ new Map();
   const targets = /* @__PURE__ */ new Set([targetId]);
   const ioHandles = /* @__PURE__ */ new Map();
@@ -6249,6 +6309,7 @@ var createDevToolsPolicy = ({ browserContextId, targetId }) => {
     if (message.sessionId !== void 0 && (!isIdentity(message.sessionId) || !sessions.has(message.sessionId))) return reject();
     if (!contextAllowed(message.params)) return reject();
     if (CONTEXT_BOUND_METHODS.has(message.method)) {
+      if (sharedProfile) return deny(message);
       message.params = { ...message.params ?? {}, browserContextId };
     }
     const domain = message.method.split(".", 1)[0];
@@ -6256,7 +6317,7 @@ var createDevToolsPolicy = ({ browserContextId, targetId }) => {
       return message.method === "Browser.getVersion" ? { ok: true, message } : deny(message);
     }
     if (domain === "Target") return targetCommandAllowed(message) ? { ok: true, message } : deny(message);
-    if (domain === "Tracing") return TRACING_METHODS.has(message.method) ? { ok: true, message } : deny(message);
+    if (domain === "Tracing") return !sharedProfile && TRACING_METHODS.has(message.method) ? { ok: true, message } : deny(message);
     if (domain === "IO") {
       if (!ioCommandAllowed(message)) return reject();
       if (message.method === "IO.close") ioHandles.delete(message.params.handle);
@@ -6281,7 +6342,8 @@ var createDevToolsPolicy = ({ browserContextId, targetId }) => {
       const params = message.params;
       const info = params?.targetInfo;
       if (!isIdentity(params?.sessionId) || !isIdentity(info?.targetId)) return reject();
-      const related = info.browserContextId === browserContextId || targets.has(info.openerId);
+      const sameContext = info.browserContextId === browserContextId;
+      const related = targets.has(info.openerId) || sameContext && (!sharedProfile || info.type !== "page" || targets.has(info.targetId));
       if (!related) return reject();
       sessions.set(params.sessionId, info.targetId);
       targets.add(info.targetId);
@@ -6328,7 +6390,7 @@ var pageSocketUrl = (browserEndpoint, targetId) => {
   url.pathname = `/devtools/page/${encodeURIComponent(targetId)}`;
   return url.href;
 };
-var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) => {
+var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, sharedProfile, onCopy }) => {
   let relayStart = null;
   let relay = null;
   let contextStart = null;
@@ -6346,7 +6408,7 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
       return;
     }
     current.link?.close();
-    const policy = createDevToolsPolicy({ browserContextId: scopeContextId, targetId: current.targetId });
+    const policy = createDevToolsPolicy({ browserContextId: current.browserContextId, targetId: current.targetId, sharedProfile });
     const upstream = new import_websocket.default(pageSocketUrl(endpoint, current.targetId), { maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
     const queued = [];
     const link = {
@@ -6440,18 +6502,19 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
     },
     async open(targetId, { size, colorScheme = null }) {
       await close();
-      const current = { targetId, token: crypto3.randomBytes(32).toString("hex"), created: null, frontendTargetId: null, page: null, link: null };
+      const browserContextId = sharedProfile ? (await cdp.send("Target.getTargetInfo", { targetId })).targetInfo.browserContextId : scopeContextId;
+      const current = { targetId, browserContextId, token: crypto3.randomBytes(32).toString("hex"), created: null, frontendTargetId: null, page: null, link: null };
       session = current;
       const stillOpening = () => {
         if (session !== current) throw new Error("DevTools closed while opening");
       };
       const port = await ensureRelay();
       stillOpening();
-      const browserContextId = await ensureContext(port);
+      const frontendContextId = await ensureContext(port);
       stillOpening();
       current.created = cdp.send("Target.createTarget", {
         url: `devtools://devtools/bundled/inspector.html?ws=127.0.0.1:${port}/devtools/${current.token}`,
-        browserContextId,
+        browserContextId: frontendContextId,
         // A window of its own keeps the inspected tab painting for DevTools' screencast.
         newWindow: true,
         background: true
@@ -6500,6 +6563,13 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
     async dispose() {
       stopCopies();
       await close();
+      const frontendContext = await contextStart?.catch(() => null);
+      if (frontendContext && cdp.isOpen) {
+        await cdp.send("Target.disposeBrowserContext", { browserContextId: frontendContext }).catch(() => {
+        });
+      }
+      await relayStart?.catch(() => {
+      });
       for (const client of relay?.clients ?? []) client.terminate();
       await new Promise((resolve) => relay ? relay.close(() => resolve()) : resolve());
     }
@@ -6910,6 +6980,10 @@ var parseConfig = (value) => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("config.json must contain an object");
   }
+  const profileRoot = value.profileRoot;
+  if (profileRoot !== void 0 && (typeof profileRoot !== "string" || !path2.isAbsolute(profileRoot) || !profileRoot.trim())) {
+    throw new Error("config.profileRoot must be an absolute path when provided");
+  }
   const chromePath = value.chromePath;
   if (chromePath !== void 0 && (typeof chromePath !== "string" || chromePath.trim().length === 0)) {
     throw new Error("config.chromePath must be a non-empty string when provided");
@@ -6926,6 +7000,7 @@ var parseConfig = (value) => {
   const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
   return Object.freeze({
     chromePath: chromePath?.trim() ?? null,
+    profileRoot: profileRoot ?? void 0,
     allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
     discoverDevServers: value.discoverDevServers === true
@@ -7405,10 +7480,12 @@ var createBrowserRuntime = ({
   allowedOrigins = [],
   allowedNetworks = [],
   configPath = null,
-  devServers = null
+  devServers = null,
+  sharedProject = null,
+  scopeId: scopeId2 = null
 } = {}) => {
-  const chrome = createChromeProcess({ chromePath });
-  const proxy = createPolicyProxy({
+  const chrome = sharedProject ? null : createChromeProcess({ chromePath });
+  const proxy = sharedProject ? null : createPolicyProxy({
     grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
     configPath,
     devServerGrants: devServers ? () => devServers.grants() : null
@@ -7450,7 +7527,7 @@ var createBrowserRuntime = ({
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
   };
-  chrome.onExit(markDead);
+  const unsubscribeExit = sharedProject ? sharedProject.onExit(markDead) : chrome.onExit(markDead);
   const activeTab = () => tabs.get(activeTargetId) ?? null;
   const runtime = {
     get viewport() {
@@ -7463,7 +7540,7 @@ var createBrowserRuntime = ({
     controller: "none",
     agentActive: false,
     get chromePid() {
-      return chrome.process?.pid ?? null;
+      return sharedProject ? sharedProject.chromePid : chrome.process?.pid ?? null;
     },
     get url() {
       return activeTab()?.url ?? "about:blank";
@@ -7581,6 +7658,7 @@ var createBrowserRuntime = ({
     const current = tabs.get(targetId);
     if (!current) return;
     tabs.delete(targetId);
+    if (sharedProject) sharedProject.forget(targetId, scopeId2);
     agentTargets.delete(targetId);
     sessions.delete(current.sessionId);
     clearTimeout(current.navigationTimer);
@@ -7630,7 +7708,8 @@ var createBrowserRuntime = ({
   const handleTargetEvent = (event) => {
     const info = event.params.targetInfo;
     if (event.method === "Target.targetCreated") devtools?.targetCreated(info);
-    if (event.method === "Target.targetCreated" && isScopePage(info, contextId)) {
+    if (event.method === "Target.targetCreated" && info?.type === "page" && info.subtype !== "prerender" && (sharedProject ? sharedProject.owner(info.targetId) === scopeId2 || info.openerId && sharedProject.owner(info.openerId) === scopeId2 : isScopePage(info, contextId))) {
+      if (sharedProject) sharedProject.claim(info.targetId, scopeId2);
       void attachTab(info.targetId, info.openerId ?? null).then(async (current) => {
         await targetCreation;
         return backgroundTargets.delete(current.targetId) ? current : activate(current);
@@ -7703,15 +7782,17 @@ var createBrowserRuntime = ({
     let nextCdp = null;
     let nextContextId = null;
     try {
-      const [proxyAddress, processInfo] = await Promise.all([proxy.listen(), chrome.ensure()]);
+      const [proxyAddress, processInfo] = sharedProject ? await sharedProject.ensure() : await Promise.all([proxy.listen(), chrome.ensure()]);
       if (closed) throw new Error("Browser runtime is closed");
       nextCdp = await connectCdp(processInfo.endpoint);
-      const context = await nextCdp.send("Target.createBrowserContext", {
-        proxyServer: proxyAddress,
-        proxyBypassList: "<-loopback>"
-      });
-      if (typeof context.browserContextId !== "string") throw new Error("Chrome returned no browser context id");
-      nextContextId = context.browserContextId;
+      if (!sharedProject) {
+        const context = await nextCdp.send("Target.createBrowserContext", {
+          proxyServer: proxyAddress,
+          proxyBypassList: "<-loopback>"
+        });
+        if (typeof context.browserContextId !== "string") throw new Error("Chrome returned no browser context id");
+        nextContextId = context.browserContextId;
+      }
       if (closed) throw new Error("Browser runtime is closed");
       cdp = nextCdp;
       contextId = nextContextId;
@@ -7720,6 +7801,7 @@ var createBrowserRuntime = ({
         endpoint: processInfo.endpoint,
         proxyAddress,
         scopeContextId: contextId,
+        sharedProfile: sharedProject !== null,
         onCopy: (text2) => offerCopy(text2, { devtools: true })
       });
       cdp.onClose(markDead);
@@ -7738,7 +7820,7 @@ var createBrowserRuntime = ({
   const ensureStarted = async () => {
     if (closed) throw new Error("Browser runtime is closed");
     if (dead) throw dead;
-    if (cdp?.isOpen && contextId) return;
+    if (cdp?.isOpen && (sharedProject || contextId)) return;
     if (!startupPromise) startupPromise = start().catch((error) => {
       startupPromise = null;
       throw error;
@@ -7747,8 +7829,14 @@ var createBrowserRuntime = ({
   };
   const openTab = async ({ background = false } = {}) => {
     await ensureStarted();
-    const creation = cdp.send("Target.createTarget", { url: "about:blank", browserContextId: contextId, newWindow: true, background }).then((target) => {
+    const creation = cdp.send("Target.createTarget", {
+      url: "about:blank",
+      ...sharedProject ? {} : { browserContextId: contextId },
+      newWindow: true,
+      background
+    }).then((target) => {
       if (typeof target.targetId !== "string") throw new Error("Chrome returned no page target id");
+      if (sharedProject) sharedProject.claim(target.targetId, scopeId2);
       if (background) backgroundTargets.add(target.targetId);
       return target;
     });
@@ -8002,9 +8090,15 @@ var createBrowserRuntime = ({
     if (closed) return;
     closed = true;
     shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
-    await chrome.close();
+    if (sharedProject) {
+      await devtools?.dispose();
+      await Promise.allSettled([...tabs.keys()].map((targetId) => cdp?.isOpen ? cdp.send("Target.closeTarget", { targetId }) : Promise.resolve()));
+      for (const targetId of tabs.keys()) sharedProject.forget(targetId, scopeId2);
+    } else {
+      await chrome.close();
+    }
     cdp?.close();
-    await devtools?.dispose();
+    if (!sharedProject) await devtools?.dispose();
     await surface.close();
     inspector.close();
     await pagePromise?.catch(() => {
@@ -8013,7 +8107,12 @@ var createBrowserRuntime = ({
     });
     eventCleanup?.();
     for (const current of tabs.values()) clearTimeout(current.navigationTimer);
-    await proxy.close();
+    if (sharedProject) {
+      unsubscribeExit();
+      await sharedProject.release();
+    } else {
+      await proxy.close();
+    }
     contextId = null;
     tabs.clear();
     sessions.clear();
@@ -8184,8 +8283,8 @@ var createDevServerScanner = ({
       return devServerGrants(listeners, (listener) => listener.pid === null || excluded.has(listener.pid));
     }
     if (platform !== "linux") return [];
-    const tables = await Promise.all([["/proc/net/tcp", 4], ["/proc/net/tcp6", 6]].map(async ([path4, family]) => {
-      const table = await files.readFile(path4, "utf8").catch(() => null);
+    const tables = await Promise.all([["/proc/net/tcp", 4], ["/proc/net/tcp6", 6]].map(async ([path5, family]) => {
+      const table = await files.readFile(path5, "utf8").catch(() => null);
       return table === null ? null : parseProcListeners(table, family);
     }));
     if (tables.every((table) => table === null)) return [];
@@ -8205,22 +8304,158 @@ var createDevServerScanner = ({
   };
 };
 
+// src/project-browsers.js
+import crypto5 from "node:crypto";
+import { execFileSync } from "node:child_process";
+import fs4 from "node:fs";
+import os2 from "node:os";
+import path3 from "node:path";
+var projectIdFor = (directory) => {
+  if (typeof directory !== "string" || !path3.isAbsolute(directory)) {
+    throw new Error("Browser project requires an absolute directory");
+  }
+  const real = fs4.realpathSync(directory);
+  let identity = real;
+  try {
+    const gitDir = execFileSync(
+      "git",
+      ["-C", real, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8", timeout: 1500, stdio: ["ignore", "pipe", "ignore"] }
+    ).trim();
+    identity = fs4.realpathSync(gitDir);
+  } catch {
+  }
+  return crypto5.createHash("sha256").update(identity).digest("hex");
+};
+var createProjectBrowsers = ({
+  chromePath = null,
+  profileRoot = path3.join(os2.homedir(), ".local", "share", "openchamber-server-browser", "profiles"),
+  allowedOrigins = [],
+  allowedNetworks = [],
+  configPath = null,
+  devServers = null,
+  resolveProject = projectIdFor
+} = {}) => {
+  const projects = /* @__PURE__ */ new Map();
+  const grants = [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)];
+  const acquire = (context) => {
+    const id = resolveProject(context.directory);
+    let entry = projects.get(id);
+    if (!entry) {
+      const proxy = createPolicyProxy({
+        grants,
+        configPath,
+        devServerGrants: devServers ? () => devServers.grants() : null
+      });
+      const owners = /* @__PURE__ */ new Map();
+      const profileDir = path3.join(profileRoot, id);
+      let chrome = null;
+      let pending = null;
+      entry = {
+        id,
+        proxy,
+        owners,
+        profileDir,
+        refs: 0,
+        async ensure() {
+          if (!pending) {
+            pending = (async () => {
+              const proxyAddress = await proxy.listen();
+              const instance = createChromeProcess({
+                chromePath,
+                profileDir,
+                proxyServer: proxyAddress
+              });
+              chrome = instance;
+              instance.onExit((detail) => {
+                if (chrome === instance) {
+                  chrome = null;
+                  pending = null;
+                }
+                for (const listener of entry.exitListeners) listener(detail);
+              });
+              return [proxyAddress, await instance.ensure()];
+            })().catch(async (error) => {
+              const failed = chrome;
+              chrome = null;
+              pending = null;
+              await failed?.close().catch(() => {
+              });
+              throw error;
+            });
+          }
+          return pending;
+        },
+        get chromePid() {
+          return chrome?.process?.pid ?? null;
+        },
+        onExit(listener) {
+          const callbacks = entry.exitListeners;
+          callbacks.add(listener);
+          return () => callbacks.delete(listener);
+        },
+        exitListeners: /* @__PURE__ */ new Set(),
+        claim(targetId, scopeId2) {
+          owners.set(targetId, scopeId2);
+        },
+        owner(targetId) {
+          return owners.get(targetId);
+        },
+        forget(targetId, scopeId2) {
+          if (owners.get(targetId) === scopeId2) owners.delete(targetId);
+        },
+        async shutdown() {
+          await chrome?.close();
+          await proxy.close();
+          owners.clear();
+        }
+      };
+      projects.set(id, entry);
+    }
+    entry.refs += 1;
+    let released = false;
+    return {
+      id,
+      get chromePid() {
+        return entry.chromePid;
+      },
+      ensure: () => entry.ensure(),
+      claim: (targetId, scopeId2) => entry.claim(targetId, scopeId2),
+      owner: (targetId) => entry.owner(targetId),
+      forget: (targetId, scopeId2) => entry.forget(targetId, scopeId2),
+      onExit: (listener) => entry.onExit(listener),
+      async release() {
+        if (released) return;
+        released = true;
+        entry.refs -= 1;
+        if (entry.refs === 0) {
+          projects.delete(id);
+          await entry.shutdown();
+        }
+      }
+    };
+  };
+  return { acquire, get size() {
+    return projects.size;
+  } };
+};
+
 // src/service.js
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 import http2 from "node:http";
 import net3 from "node:net";
 
 // src/status-section.js
 import { spawn as spawnProcess2 } from "node:child_process";
-import crypto5 from "node:crypto";
-import fs4 from "node:fs/promises";
+import crypto6 from "node:crypto";
+import fs5 from "node:fs/promises";
 var STEP_SECONDS = 30;
 var CHART_POINTS = 60;
 var CHART_GAP_MS = 3 * STEP_SECONDS * 1e3;
 var LABEL_MAX = 60;
 var TEXT_MAX = 200;
 var clip = (text2, max) => text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
-var scopeKey = (id) => crypto5.createHash("sha256").update(id).digest("hex").slice(0, 16);
+var scopeKey = (id) => crypto6.createHash("sha256").update(id).digest("hex").slice(0, 16);
 var formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 var pageHost = (url) => {
   try {
@@ -8264,7 +8499,7 @@ var parsePs = (output) => {
   }
   return processes;
 };
-var createMemoryReader = ({ platform = process.platform, spawn: spawn2 = spawnProcess2, files = fs4 } = {}) => async (roots) => {
+var createMemoryReader = ({ platform = process.platform, spawn: spawn2 = spawnProcess2, files = fs5 } = {}) => async (roots) => {
   if (platform === "darwin") {
     const output2 = await runCommand(spawn2, "top", ["-l", "1", "-stats", "pid,ppid,mem"]);
     return output2 === null ? null : treeBytes(parseTop(output2), roots);
@@ -8280,19 +8515,21 @@ var createMemoryReader = ({ platform = process.platform, spawn: spawn2 = spawnPr
   }
   return treeBytes(processes, roots);
 };
+var browserPids = (scopes) => [...new Set(scopes.map((scope) => scope.chromePid).filter(Number.isInteger))];
 var statusView = (state, { directory = null, memory = null, history = [] } = {}) => {
   const rows = [];
   const scopes = state.scopes;
+  const pids = browserPids(scopes);
   const bytesOf = (scope) => memory?.get(scope.chromePid);
   if (memory) {
-    const total = scopes.reduce((sum, scope) => sum + (bytesOf(scope) ?? 0), 0);
+    const total = pids.reduce((sum, pid) => sum + (memory.get(pid) ?? 0), 0);
     rows.push({
       kind: "line",
       id: "chrome",
       label: "Chrome",
       content: { kind: "chart", values: history, unit: "bytes", step: STEP_SECONDS },
       value: formatBytes(total),
-      tooltip: `Memory of the server's Chrome for ${scopes.length === 1 ? "one browser" : `${scopes.length} browsers`}, across all projects`
+      tooltip: `Memory of the server's Chrome for ${pids.length === 1 ? "one browser" : `${pids.length} browsers`}, across all projects`
     });
   }
   const own = directory ? scopes.filter((scope) => scope.directory === directory) : scopes;
@@ -8302,7 +8539,8 @@ var statusView = (state, { directory = null, memory = null, history = [] } = {})
     const activity = scope.agentActive ? "Agent working" : inControl ? "You have control" : "Idle";
     const { errors = 0, warnings = 0 } = scope.problems ?? {};
     const tabs = scope.tabs?.length ?? 0;
-    const bytes = scopes.length > 1 ? bytesOf(scope) : void 0;
+    const shared = scopes.some((other) => other !== scope && scope.chromePid != null && other.chromePid === scope.chromePid);
+    const bytes = pids.length > 1 && !shared ? bytesOf(scope) : void 0;
     rows.push({
       kind: "line",
       id: `browser-${key}`,
@@ -8313,6 +8551,7 @@ var statusView = (state, { directory = null, memory = null, history = [] } = {})
       badge: errors > 0 ? { label: `\u2715 ${errors}`, tone: "error" } : warnings > 0 ? { label: `\u26A0 ${warnings}`, tone: "warning" } : void 0,
       tooltip: clip([
         activity,
+        shared ? "Chrome shared by this project" : null,
         scope.url === "about:blank" ? null : scope.url,
         `${tabs} ${tabs === 1 ? "tab" : "tabs"}`,
         `chat ${scope.sessionId}`
@@ -8367,7 +8606,7 @@ var createStatusSection = ({ runtime, readMemory = createMemoryReader(), now = D
   };
   return {
     async view(directory) {
-      await sample(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger));
+      await sample(browserPids(runtime.state().scopes));
       return statusView(runtime.state(), { directory, memory, history });
     },
     async act(id) {
@@ -8397,7 +8636,7 @@ var authorized = (request, token) => {
   if (typeof header !== "string" || !header.startsWith("Bearer ")) return false;
   const provided = Buffer.from(header.slice(7));
   const expected = Buffer.from(token);
-  return provided.length === expected.length && crypto6.timingSafeEqual(provided, expected);
+  return provided.length === expected.length && crypto7.timingSafeEqual(provided, expected);
 };
 var withScheme = (address) => {
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(address)) return address;
@@ -8826,8 +9065,13 @@ var startService = async ({
   }
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
+  const projects = runtime ? null : createProjectBrowsers({ ...config, devServers });
   const browserRuntime = runtime ?? createBrowserManager({
-    createRuntime: () => createBrowserRuntime({ ...config, devServers })
+    createRuntime: (context) => createBrowserRuntime({
+      ...config,
+      sharedProject: projects.acquire(context),
+      scopeId: JSON.stringify([context.directory, context.sessionId])
+    })
   });
   const service = createService({
     runtime: browserRuntime,
@@ -8837,7 +9081,7 @@ var startService = async ({
   await service.listen();
   return service;
 };
-var isMain = process.argv[1] && path3.resolve(process.argv[1]) === fileURLToPath2(import.meta.url);
+var isMain = process.argv[1] && path4.resolve(process.argv[1]) === fileURLToPath2(import.meta.url);
 if (isMain) {
   startService().then((service) => {
     let stopping = false;

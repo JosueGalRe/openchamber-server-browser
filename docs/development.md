@@ -28,9 +28,10 @@ The bundles are committed, because Git installations use them as they are. Rebui
 | `src/main.js` | Service entry: configuration, manager, HTTP server |
 | `src/service.js` | HTTP routes: browser provider, dock, surface, inspector |
 | `src/browser-manager.js` | Scopes, the visible selection, control, view fencing |
-| `src/browser-runtime.js` | One scope's Chrome: tabs, viewports, pixel ratio, commands |
+| `src/browser-runtime.js` | Chat scope: tabs, viewports, pixel ratio, commands |
 | `src/surface.js` | Screencast frames and viewer input |
 | `src/browser-actions.js` | The agent's `browser.*` actions |
+| `src/project-browsers.js` | Canonical project IDs and shared persistent Chrome lifecycle |
 | `src/chrome-process.js` | Launching Chrome: executable, profile, User-Agent |
 | `src/context-menu.js` | The viewer menu drawn inside pages |
 | `src/devtools.js` | The DevTools relay and frontend target |
@@ -52,7 +53,7 @@ The automated suite runs real Chrome where it can.
 | Scopes and guards | Temporary-profile cleanup, scope isolation, fail-closed unknown context, stale-frame and generation guards, and the scope bound. |
 | Inspection | The inspector, and DevTools through their relay and policy. |
 
-Each [release](https://github.com/JosueGalRe/openchamber-server-browser/releases) records the automated and manual checks behind it. Those include the hosts, platforms, and Chrome versions used, and what was not run.
+Each upstream [release](https://github.com/JosueGalRe/openchamber-server-browser/releases) records the automated and manual checks behind it. Those include the hosts, platforms, and Chrome versions used, and what was not run.
 
 **Runs so far:**
 - Linux and macOS web hosts.

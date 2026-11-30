@@ -6,6 +6,10 @@ Configuration lives in `config.json` in the extension's installed folder. When t
 - **Back it up.** The file is excluded from Git and from the package, so keep a copy before reinstalling or updating.
 - **Folder installs.** For a folder installation, clone this repository, configure it, and install its absolute path through OpenChamber's extension settings.
 
+## Project profile storage
+
+`profileRoot` is an optional absolute path on the server. It defaults to `~/.local/share/openchamber-server-browser/profiles` under the account running the extension. Updates reuse existing profiles when this path, the server account and the project identity stay the same.
+
 ## Local development servers
 
 Private and loopback destinations are blocked unless you allow them. List the exact origins you need:

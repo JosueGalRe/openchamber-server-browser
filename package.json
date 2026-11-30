@@ -1,11 +1,11 @@
 {
-  "name": "@josuegalre/openchamber-server-browser",
-  "version": "0.10.0",
+  "name": "@gest0r1/openchamber-server-browser",
+  "version": "0.10.0-dev.1",
   "private": true,
   "description": "Server-owned Chrome browser provider and shared surface for OpenChamber",
   "type": "module",
   "license": "MIT",
-  "repository": "github:JosueGalRe/openchamber-server-browser",
+  "repository": "github:gest0r1/openchamber-server-browser----",
   "engines": {
     "node": ">=22"
   },
@@ -48,6 +48,7 @@
           "exec": [
             "chromium",
             "google-chrome",
+            "git",
             "lsof",
             "ps",
             "top"

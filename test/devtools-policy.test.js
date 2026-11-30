@@ -60,3 +60,17 @@ test('follows the page\'s own child sessions and stream handles', () => {
   assert.equal(event({ method: 'Target.detachedFromTarget', params: { sessionId: 's-1' } }).ok, true);
   assert.deepEqual(command(policy, 'Runtime.enable', {}, { sessionId: 's-1' }), { ok: false });
 });
+
+test('keeps project-wide cookie and tracing commands and other chat tabs outside DevTools', () => {
+  const policy = createDevToolsPolicy({ browserContextId: 'project', targetId: 'page-1', sharedProfile: true });
+  for (const method of ['Storage.getCookies', 'Storage.setCookies', 'Storage.clearCookies', 'Tracing.start']) {
+    assert.equal(command(policy, method, {}).ok, false);
+  }
+  const attached = (targetId, type, openerId) => policy.event(JSON.stringify({
+    method: 'Target.attachedToTarget',
+    params: { sessionId: `session-${targetId}`, targetInfo: { targetId, type, openerId, browserContextId: 'project' } },
+  }));
+  assert.equal(attached('other-chat', 'page').ok, false);
+  assert.equal(attached('popup', 'page', 'page-1').ok, true);
+  assert.equal(attached('frame', 'iframe').ok, true);
+});

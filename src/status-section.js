@@ -103,19 +103,22 @@ export const createMemoryReader = ({ platform = process.platform, spawn = spawnP
 
 // The host sends the project directory but not the chat, so the rows are the
 // project's browsers. Memory is per browser only when there is more than one.
+const browserPids = (scopes) => [...new Set(scopes.map((scope) => scope.chromePid).filter(Number.isInteger))];
+
 export const statusView = (state, { directory = null, memory = null, history = [] } = {}) => {
   const rows = [];
   const scopes = state.scopes;
+  const pids = browserPids(scopes);
   const bytesOf = (scope) => memory?.get(scope.chromePid);
   if (memory) {
-    const total = scopes.reduce((sum, scope) => sum + (bytesOf(scope) ?? 0), 0);
+    const total = pids.reduce((sum, pid) => sum + (memory.get(pid) ?? 0), 0);
     rows.push({
       kind: 'line',
       id: 'chrome',
       label: 'Chrome',
       content: { kind: 'chart', values: history, unit: 'bytes', step: STEP_SECONDS },
       value: formatBytes(total),
-      tooltip: `Memory of the server's Chrome for ${scopes.length === 1 ? 'one browser' : `${scopes.length} browsers`}, across all projects`,
+      tooltip: `Memory of the server's Chrome for ${pids.length === 1 ? 'one browser' : `${pids.length} browsers`}, across all projects`,
     });
   }
   const own = directory ? scopes.filter((scope) => scope.directory === directory) : scopes;
@@ -125,7 +128,8 @@ export const statusView = (state, { directory = null, memory = null, history = [
     const activity = scope.agentActive ? 'Agent working' : inControl ? 'You have control' : 'Idle';
     const { errors = 0, warnings = 0 } = scope.problems ?? {};
     const tabs = scope.tabs?.length ?? 0;
-    const bytes = scopes.length > 1 ? bytesOf(scope) : undefined;
+    const shared = scopes.some((other) => other !== scope && scope.chromePid != null && other.chromePid === scope.chromePid);
+    const bytes = pids.length > 1 && !shared ? bytesOf(scope) : undefined;
     rows.push({
       kind: 'line',
       id: `browser-${key}`,
@@ -136,6 +140,7 @@ export const statusView = (state, { directory = null, memory = null, history = [
       badge: errors > 0 ? { label: `✕ ${errors}`, tone: 'error' } : warnings > 0 ? { label: `⚠ ${warnings}`, tone: 'warning' } : undefined,
       tooltip: clip([
         activity,
+        shared ? 'Chrome shared by this project' : null,
         scope.url === 'about:blank' ? null : scope.url,
         `${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`,
         `chat ${scope.sessionId}`,
@@ -193,7 +198,7 @@ export const createStatusSection = ({ runtime, readMemory = createMemoryReader()
 
   return {
     async view(directory) {
-      await sample(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger));
+      await sample(browserPids(runtime.state().scopes));
       return statusView(runtime.state(), { directory, memory, history });
     },
     async act(id) {
