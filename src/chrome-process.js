@@ -134,7 +134,7 @@ export const createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15_0
   };
 
   const waitForExit = (processToWait) => {
-    if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
+    if (!processToWait?.pid || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
     return new Promise((resolve) => processToWait.once('exit', resolve));
   };
 

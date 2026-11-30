@@ -1,16 +1,14 @@
 import { connectHost } from '@openchamber/sdk';
-import { applyHostReady, mountTabs } from '@openchamber/sdk/ui';
+import { applyHostReady } from '@openchamber/sdk/ui';
 
 const host = connectHost();
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing panel root');
 
-const scopeSelect = document.createElement('fieldset');
-scopeSelect.className = 'session-tabs';
-scopeSelect.setAttribute('aria-label', 'Browser sessions');
-scopeSelect.addEventListener('keydown', (event) => {
-  if (scopeSelect.disabled) event.stopPropagation();
-}, true);
+// A native select: its popup is drawn by the browser, so the short dock does not clip it.
+const scopeSelect = document.createElement('select');
+scopeSelect.className = 'scope-select';
+scopeSelect.setAttribute('aria-label', 'Browser session');
 
 const status = document.createElement('span');
 status.className = 'status';
@@ -90,16 +88,52 @@ selectCompatibility.type = 'button';
 selectCompatibility.className = 'toolbar-button select-compatibility';
 selectCompatibility.setAttribute('aria-pressed', 'false');
 setIcon(selectCompatibility, (svg) => {
-  addPath(svg, 'M5 6.5h14v11H5z');
-  addPath(svg, 'm9 10 3 3 3-3');
+  addPath(svg, 'm7 15 5 5 5-5');
+  addPath(svg, 'm7 9 5-5 5 5');
 });
 
+const devtoolsToggle = document.createElement('button');
+devtoolsToggle.type = 'button';
+devtoolsToggle.className = 'toolbar-button devtools-toggle';
+devtoolsToggle.setAttribute('aria-pressed', 'false');
+setIcon(devtoolsToggle, (svg) => {
+  addPath(svg, 'm8 7-5 5 5 5');
+  addPath(svg, 'm16 7 5 5-5 5');
+  addLine(svg, { x1: '14', y1: '4', x2: '10', y2: '20' });
+});
+
+// On a touch screen the picture cannot open the keyboard, so this button
+// focuses a field of the dock's own and the dock types what it gets into the
+// page. Shown under a coarse pointer only (CSS).
+const keyboardToggle = document.createElement('button');
+keyboardToggle.type = 'button';
+keyboardToggle.className = 'toolbar-button keyboard-toggle';
+keyboardToggle.setAttribute('aria-pressed', 'false');
+setIcon(keyboardToggle, (svg) => {
+  addPath(svg, 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z');
+  addPath(svg, 'M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8');
+});
+const typingField = document.createElement('textarea');
+typingField.className = 'typing-field';
+typingField.autocomplete = 'off';
+typingField.autocapitalize = 'off';
+typingField.spellcheck = false;
+typingField.setAttribute('aria-label', 'Text to type into the page');
+
 const address = document.createElement('input');
-address.type = 'url';
+// A text field with the URL keyboard: Android's Chrome ignores enterkeyhint on
+// type="url" and offers Next, which moves focus on instead of sending Enter.
+address.type = 'text';
+address.inputMode = 'url';
+address.enterKeyHint = 'go';
+address.autocapitalize = 'off';
 address.placeholder = 'https://example.com';
 address.autocomplete = 'off';
 address.spellcheck = false;
 address.setAttribute('aria-label', 'Address');
+
+const omnibox = document.createElement('div');
+omnibox.className = 'omnibox';
 
 const VIEWPORT_PRESETS = Object.freeze({
   mobile: Object.freeze({ label: 'Mobile', width: 390, height: 844, mobile: true }),
@@ -147,18 +181,22 @@ setIcon(mobileToggle, (svg) => {
   addLine(svg, { x1: '11', y1: '18', x2: '13', y2: '18' });
 });
 
+const MAX_SIZE = 3840;
+// Text with the number keyboard, for the same reason as the address: Android's
+// Chrome ignores enterkeyhint on type="number". Width's Next moves to height.
 const sizeInput = (label) => {
   const input = document.createElement('input');
-  input.type = 'number';
-  input.min = '1';
-  input.max = '3840';
-  input.step = '1';
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.pattern = '[1-9][0-9]*';
+  input.title = `A whole number of pixels up to ${MAX_SIZE}`;
   input.required = true;
   input.setAttribute('aria-label', label);
   return input;
 };
 const widthInput = sizeInput('Viewport width');
 const heightInput = sizeInput('Viewport height');
+heightInput.enterKeyHint = 'done';
 const times = document.createElement('span');
 times.textContent = '×';
 times.setAttribute('aria-hidden', 'true');
@@ -180,7 +218,6 @@ setIcon(cancelSize, (svg) => {
 // Console problems on the visible page. The badge opens a compact list under
 // the address bar and grows the dock; the Browser inspector page keeps the
 // full console and network.
-const DOCK_HEIGHT = 104;
 const CONSOLE_HEIGHT = 132;
 let consoleOpen = false;
 let consoleEntries = null;
@@ -195,6 +232,7 @@ errorCount.className = 'problem-errors';
 const warningCount = document.createElement('span');
 warningCount.className = 'problem-warnings';
 problems.append(errorCount, warningCount);
+omnibox.append(address, problems);
 
 const consolePanel = document.createElement('section');
 consolePanel.id = 'console';
@@ -286,6 +324,7 @@ const pageLabel = (tab) => {
 
 let pageTabsSignature = '';
 const renderPageTabs = (selected, disabled) => {
+  newTab.hidden = !selected;
   newTab.disabled = disabled;
   const items = selected?.tabs ?? [];
   const signature = JSON.stringify([items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
@@ -346,18 +385,40 @@ chatButton.className = 'chat-button';
 chatButton.textContent = 'Open for this chat';
 chatButton.hidden = true;
 
-const scopeRow = document.createElement('div');
-scopeRow.className = 'row scope-row';
-scopeRow.append(scopeSelect, chatButton, status);
+const divider = () => {
+  const element = document.createElement('span');
+  element.className = 'divider';
+  element.setAttribute('aria-hidden', 'true');
+  return element;
+};
 
-const pageTabsRow = document.createElement('div');
-pageTabsRow.className = 'row page-tabs-row';
-pageTabsRow.append(pageTabs, newTab);
+const viewportGroup = document.createElement('div');
+viewportGroup.className = 'viewport-group';
+viewportGroup.setAttribute('role', 'group');
+viewportGroup.setAttribute('aria-label', 'Viewport');
+viewportGroup.append(mobileToggle, viewportSelect, rotate);
+
+const tabStrip = document.createElement('div');
+tabStrip.className = 'row tab-strip';
+tabStrip.append(scopeSelect, divider(), pageTabs, newTab, status, chatButton);
 
 const navigationRow = document.createElement('div');
 navigationRow.className = 'row navigation-row';
-navigationRow.append(back, forward, reload, address, customSize, problems, viewportSelect, rotate, mobileToggle, selectCompatibility);
-root.append(scopeRow, pageTabsRow, navigationRow, consolePanel);
+navigationRow.append(back, forward, reload, omnibox, customSize, divider(), viewportGroup, divider(), devtoolsToggle, selectCompatibility, keyboardToggle);
+root.append(tabStrip, navigationRow, consolePanel);
+document.body.append(typingField);
+
+// The dock asks for the height its rows take, which grows when a narrow panel
+// wraps them or a touch screen makes them taller, plus the open console.
+let requestedHeight = null;
+const syncHeight = () => {
+  // A hidden frame has no layout to measure.
+  if (!root.clientWidth) return;
+  const height = Math.ceil(navigationRow.getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
+  if (height === requestedHeight) return;
+  requestedHeight = height;
+  void host.setHeight(height).catch(() => { requestedHeight = null; });
+};
 
 let state = null;
 let requestPending = false;
@@ -365,23 +426,7 @@ let refreshPending = false;
 let commandError = null;
 let serviceError = null;
 let addressDirty = false;
-let tabsSignature = '';
-let pendingTabFocusId = null;
-const tabs = mountTabs(scopeSelect, {
-  items: [],
-  activeId: '',
-  trackBackground: true,
-  onChange: (scopeId) => {
-    if (!state || requestPending || !dockUsable()) return;
-    pendingTabFocusId = scopeId;
-    void request('/browser/select', { scopeId, generation: state.generation }).then((succeeded) => {
-      if (succeeded) addressDirty = false;
-      else pendingTabFocusId = null;
-      render();
-    });
-  },
-});
-scopeSelect.querySelector('[role="tablist"]').setAttribute('aria-label', 'Browser sessions');
+let scopeOptionsSignature = '';
 
 const parseState = (body) => {
   const value = JSON.parse(body);
@@ -414,30 +459,23 @@ const render = () => {
   const scopes = state?.scopes ?? [];
   const selected = scopes.find((scope) => scope.id === state?.selectedScopeId) ?? null;
   const usable = dockUsable();
-  scopeSelect.disabled = requestPending || scopes.length < 2 || !usable;
+  // One browser needs no picker; the chat it belongs to is the one in view.
+  scopeSelect.hidden = scopes.length < 2;
+  scopeSelect.disabled = requestPending || !usable;
   const chat = currentChat();
   chatButton.hidden = !chat || Boolean(scopeForChat(chat));
   chatButton.disabled = requestPending || !usable;
   if (chat) chatButton.title = `Open a browser for ${chat.title}`;
-  const items = scopes.map((scope) => ({ id: String(scope.id), label: scopeLabel(scope) }));
-  const activeId = selected ? String(selected.id) : '';
-  const signature = JSON.stringify([items, activeId]);
-  if (signature !== tabsSignature) {
-    const focusedId = pendingTabFocusId ?? document.activeElement?.dataset.id;
-    tabs.update({ items, activeId });
-    tabsSignature = signature;
-    for (const button of scopeSelect.querySelectorAll('[role="tab"]')) {
-      if (button.dataset.id === focusedId) {
-        button.focus();
-        pendingTabFocusId = null;
-      }
-    }
+  const options = scopes.map((scope) => [String(scope.id), scopeLabel(scope)]);
+  const signature = JSON.stringify(options);
+  if (signature !== scopeOptionsSignature) {
+    scopeOptionsSignature = signature;
+    scopeSelect.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
   }
-  for (const button of scopeSelect.querySelectorAll('[role="tab"]')) {
-    const scope = scopes.find((item) => String(item.id) === button.dataset.id);
-    const page = scope.title || (scope.url === 'about:blank' ? '' : scope.url);
-    button.title = `${page ? `${page} — ` : ''}${scope.directory} · ${scope.sessionId}`;
-  }
+  // A pick in flight keeps showing until the service answers with it.
+  if (!requestPending) scopeSelect.value = selected ? String(selected.id) : '';
+  const page = selected?.title || (selected?.url === 'about:blank' ? '' : selected?.url);
+  scopeSelect.title = selected ? `${page ? `${page} — ` : ''}${selected.directory} · ${selected.sessionId}` : '';
   if (!addressDirty) address.value = selected?.url === 'about:blank' ? '' : String(selected?.url ?? '');
 
   const disabled = requestPending || !selected || !usable;
@@ -455,6 +493,25 @@ const render = () => {
     : 'Show native select menus in the shared browser';
   selectCompatibility.title = compatibilityLabel;
   selectCompatibility.setAttribute('aria-label', compatibilityLabel);
+  const devtoolsOpen = selected?.devtools === true;
+  devtoolsToggle.disabled = disabled;
+  devtoolsToggle.setAttribute('aria-pressed', String(devtoolsOpen));
+  const devtoolsLabel = devtoolsOpen ? 'Close Chrome DevTools and show the page' : 'Open Chrome DevTools for this page';
+  devtoolsToggle.title = devtoolsLabel;
+  devtoolsToggle.setAttribute('aria-label', devtoolsLabel);
+
+  // Typing goes where the page's focus is, so it waits for the tap on the page
+  // that focuses a field and takes control; handing control back ends it.
+  const inControl = state?.viewerInControl === true && Boolean(selected);
+  if (!inControl && document.activeElement === typingField) typingField.blur();
+  const typingOpen = document.activeElement === typingField;
+  keyboardToggle.disabled = !inControl;
+  keyboardToggle.setAttribute('aria-pressed', String(typingOpen));
+  const keyboardLabel = typingOpen
+    ? 'Hide the keyboard'
+    : inControl ? 'Type into the page with the keyboard' : 'Tap a field in the page to take control, then type into it';
+  keyboardToggle.title = keyboardLabel;
+  keyboardToggle.setAttribute('aria-label', keyboardLabel);
 
   const { errors = 0, warnings = 0 } = selected?.problems ?? {};
   // An open console keeps its toggle even once the page has no problems.
@@ -475,7 +532,8 @@ const render = () => {
   viewportSelect.title = viewport?.mode === 'fixed' && viewport.source === 'agent'
     ? 'The agent chose this viewport. Pick another size to take it over.'
     : 'Viewport size';
-  rotate.disabled = disabled || viewport?.mode !== 'fixed';
+  rotate.hidden = viewport?.mode !== 'fixed';
+  rotate.disabled = disabled;
   mobileToggle.disabled = disabled || !viewport;
   mobileToggle.setAttribute('aria-pressed', String(viewport?.mobile === true));
 
@@ -507,7 +565,9 @@ const render = () => {
   status.textContent = statusMessage;
   status.title = statusTitle;
   status.setAttribute('aria-label', statusTitle);
-  scopeSelect.title = scopeSelect.disabled ? statusTitle : '';
+  // The host's bar under the dock already says who holds control. Only the dot
+  // goes, so the live region stays in place to announce errors.
+  status.dataset.quiet = String(statusState === 'ready' || (statusState === 'user' && usable));
 };
 
 const request = async (path, payload) => {
@@ -553,15 +613,20 @@ const watchPixelRatio = () => {
 watchPixelRatio();
 
 let lastCopyId = null;
+// The host writes the clipboard where it can, which needs its window focused;
+// otherwise a toast offers its own Copy button.
 const offerCopy = (copy) => {
   if (!copy || copy.id === lastCopyId) return;
   lastCopyId = copy.id;
-  const toast = copy.text === null
-    ? { kind: 'error', message: 'This selection is too long to copy from the menu. Use Ctrl/Cmd+C instead.' }
-    : copy.text
-      ? { kind: 'info', message: 'The selected text is ready to copy.', copy: { text: copy.text } }
-      : { kind: 'info', message: 'Select text on the page to copy it.' };
-  void host.toast(toast).catch(() => {});
+  if (copy.text === null) {
+    void host.toast({ kind: 'error', message: 'This text is too long to copy from the shared browser.' }).catch(() => {});
+    return;
+  }
+  if (!copy.text) {
+    void host.toast({ kind: 'info', message: 'Select text on the page to copy it.' }).catch(() => {});
+    return;
+  }
+  void host.writeClipboard(copy.text).catch(() => host.toast({ kind: 'info', message: 'The copied text is ready.', copy: { text: copy.text } })).catch(() => {});
 };
 
 const refresh = async () => {
@@ -590,8 +655,8 @@ const refresh = async () => {
 problems.addEventListener('click', () => {
   consoleOpen = !consoleOpen;
   consoleEntries = null;
-  void host.setHeight(consoleOpen ? DOCK_HEIGHT + CONSOLE_HEIGHT : DOCK_HEIGHT).catch(() => {});
   render();
+  syncHeight();
   void refresh();
 });
 
@@ -690,6 +755,21 @@ pageTabs.addEventListener('keydown', (event) => {
 
 newTab.addEventListener('click', () => tabCommand('/browser/tabs/new', {}));
 
+scopeSelect.addEventListener('change', () => {
+  if (!state || requestPending || !dockUsable()) return;
+  void request('/browser/select', { scopeId: scopeSelect.value, generation: state.generation }).then((succeeded) => {
+    if (succeeded) addressDirty = false;
+    render();
+  });
+});
+
+devtoolsToggle.addEventListener('click', () => {
+  if (!state) return;
+  const selected = state.scopes.find((scope) => scope.id === state.selectedScopeId);
+  if (!selected) return;
+  void request('/browser/devtools', { open: selected.devtools !== true, generation: state.generation });
+});
+
 selectCompatibility.addEventListener('click', () => {
   if (!state) return;
   const selected = state.scopes.find((scope) => scope.id === state.selectedScopeId);
@@ -702,6 +782,15 @@ selectCompatibility.addEventListener('click', () => {
 
 address.addEventListener('input', () => {
   addressDirty = true;
+});
+
+// As in a browser's address bar, the click or tap that focuses it selects the
+// whole address, so typing replaces it; a phone has no quick way to clear it.
+let selectAddressOnClick = false;
+address.addEventListener('pointerdown', () => { selectAddressOnClick = document.activeElement !== address; });
+address.addEventListener('click', () => {
+  if (selectAddressOnClick) address.select();
+  selectAddressOnClick = false;
 });
 
 const navigate = () => {
@@ -734,7 +823,7 @@ const setViewport = (viewport) => {
 
 const closeCustomSize = () => {
   customSize.hidden = true;
-  address.hidden = false;
+  omnibox.hidden = false;
   render();
 };
 
@@ -744,7 +833,7 @@ viewportSelect.addEventListener('change', () => {
   if (viewportSelect.value === 'custom') {
     widthInput.value = String(current.width);
     heightInput.value = String(current.height);
-    address.hidden = true;
+    omnibox.hidden = true;
     customSize.hidden = false;
     widthInput.focus();
     widthInput.select();
@@ -774,9 +863,10 @@ mobileToggle.addEventListener('click', () => {
 // submit; Enter in a size field and the apply button call this instead.
 const applyCustomSize = () => {
   const current = selectedViewport();
+  for (const input of [widthInput, heightInput]) input.setCustomValidity(Number(input.value) > MAX_SIZE ? input.title : '');
   if (!current || !customSize.reportValidity()) return;
   customSize.hidden = true;
-  address.hidden = false;
+  omnibox.hidden = false;
   setViewport({ mode: 'fixed', width: Number(widthInput.value), height: Number(heightInput.value), mobile: current.mobile });
 };
 
@@ -790,6 +880,64 @@ customSize.addEventListener('keydown', (event) => {
     event.preventDefault();
     applyCustomSize();
   }
+});
+
+const NO_MODIFIERS = Object.freeze({ alt: false, ctrl: false, meta: false, shift: false });
+const keyPress = (key) => ['down', 'up'].map((action) => ({ type: 'key', action, key, code: key, modifiers: NO_MODIFIERS }));
+
+// One request at a time, so the page gets the text in the order it was typed.
+let typing = Promise.resolve();
+const sendTyping = (events) => {
+  if (!events.length) return;
+  typing = typing.then(async () => {
+    if (!state) return;
+    const result = await host.serviceRequest({
+      method: 'POST',
+      path: '/browser/type',
+      body: JSON.stringify({ events, generation: state.generation }),
+    });
+    if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+  }).catch((error) => {
+    commandError = error instanceof Error ? error.message : 'Typing failed';
+    render();
+  });
+};
+
+// The page gets the change from what was typed before: a Backspace for each
+// character the keyboard took back (autocorrect replaces whole words), then
+// the new text, with Enter for each line break.
+let typed = '';
+typingField.addEventListener('input', () => {
+  const next = typingField.value;
+  let common = 0;
+  while (common < typed.length && common < next.length && typed[common] === next[common]) common += 1;
+  const events = [];
+  for (let index = typed.length; index > common; index -= 1) events.push(...keyPress('Backspace'));
+  next.slice(common).split('\n').forEach((line, index) => {
+    if (index > 0) events.push(...keyPress('Enter'));
+    if (line) events.push({ type: 'text', text: line });
+  });
+  // A line break starts over, so the field never grows without bound.
+  typed = next.includes('\n') ? '' : next;
+  if (!typed) typingField.value = '';
+  sendTyping(events);
+});
+typingField.addEventListener('keydown', (event) => {
+  // With nothing typed here, Backspace changes no text, so it goes as a key.
+  if (event.key === 'Backspace' && !typingField.value) sendTyping(keyPress('Backspace'));
+});
+typingField.addEventListener('focus', render);
+typingField.addEventListener('blur', () => {
+  typed = '';
+  typingField.value = '';
+  render();
+});
+// Keeps focus in the field, so a second tap closes the keyboard instead of
+// blurring the field and opening it again.
+keyboardToggle.addEventListener('mousedown', (event) => event.preventDefault());
+keyboardToggle.addEventListener('click', () => {
+  if (document.activeElement === typingField) typingField.blur();
+  else typingField.focus();
 });
 
 let mounted = false;
@@ -808,9 +956,12 @@ host.onReady((context) => {
   };
   if (mounted) return;
   mounted = true;
-  // A reloaded dock starts closed, whatever height the host kept for it.
-  void host.setHeight(DOCK_HEIGHT).catch(() => {});
   render();
+  // Its first call also sizes a reloaded dock, which starts closed whatever
+  // height the host kept for it.
+  const rows = new ResizeObserver(syncHeight);
+  rows.observe(tabStrip);
+  rows.observe(navigationRow);
   void refresh();
   window.setInterval(() => { void refresh(); }, 1_000);
 });

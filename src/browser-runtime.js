@@ -4,12 +4,13 @@ import { createBrowserActions } from './browser-actions.js';
 import { connectCdp } from './cdp-client.js';
 import { createChromeProcess } from './chrome-process.js';
 import { MENU_BINDING, MENU_WORLD, createContextMenu } from './context-menu.js';
+import { createDevTools } from './devtools.js';
 import { createInspector } from './inspector.js';
 import { networkGrants, originGrants } from './config.js';
 import { createNativeSelectCompatibility } from './native-select-compatibility.js';
 import { createPolicyProxy } from './policy-proxy.js';
 import { createSurface } from './surface.js';
-import { applyViewport, presetViewport } from './viewports.js';
+import { applyViewport, presetViewport, viewerScale } from './viewports.js';
 
 const boundedText = (value, maximum = 1_000) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maximum);
 
@@ -66,6 +67,7 @@ export const createBrowserRuntime = ({
   let nativeSelectEnabled = false;
   let cdp = null;
   let contextId = null;
+  let devtools = null;
   let eventCleanup = null;
   let startupPromise = null;
   let pagePromise = null;
@@ -76,11 +78,17 @@ export const createBrowserRuntime = ({
   // 'auto' follows the viewer's panel; 'fixed' keeps a chosen size. The source
   // says who chose it, so an agent's size is not replaced by a panel resize.
   let viewportConfig = { mode: 'auto', source: 'viewer', mobile: false, fixed: null, panel: null };
+  // Pages render at the viewer's pixel ratio once the headless screen has it.
+  let requestedScale = 1;
+  let scale = 1;
+  // The primary screen's id and CSS size, or false where Chrome cannot change it.
+  let primaryScreen = null;
 
   const effectiveViewport = () => {
     const size = viewportConfig.mode === 'fixed' ? viewportConfig.fixed : viewportConfig.panel ?? presetViewport('desktop');
-    return { width: size.width, height: size.height, mobile: viewportConfig.mobile };
+    return { width: size.width, height: size.height, mobile: viewportConfig.mobile, deviceScaleFactor: scale };
   };
+  const devtoolsSize = () => ({ ...(viewportConfig.panel ?? presetViewport('desktop')), deviceScaleFactor: scale });
 
   const markDead = () => {
     if (closed || dead) return;
@@ -102,6 +110,9 @@ export const createBrowserRuntime = ({
     },
     controller: 'none',
     agentActive: false,
+    get chromePid() {
+      return sharedProject ? sharedProject.chromePid : chrome.process?.pid ?? null;
+    },
     get url() {
       return activeTab()?.url ?? 'about:blank';
     },
@@ -132,7 +143,14 @@ export const createBrowserRuntime = ({
     get nativeSelectCompatibilityError() {
       return activeTab()?.compatibility.error ?? '';
     },
-    // Text the viewer asked to copy from the page menu; the dock offers it through a host toast.
+    get devtoolsOpen() {
+      return activeTargetId !== null && devtools?.targetId === activeTargetId;
+    },
+    // Frame pixels per CSS pixel.
+    get scale() {
+      return scale;
+    },
+    // Text copied from the page menu or DevTools, for the dock to put on the viewer's clipboard.
     get copyRequest() {
       if (!copyRequest || Date.now() - copyRequest.at > 10_000) return null;
       return { id: copyRequest.id, text: copyRequest.text };
@@ -204,6 +222,9 @@ export const createBrowserRuntime = ({
     if (activeTargetId === current.targetId || tabs.get(current.targetId) !== current) return;
     const previous = activeTab();
     if (previous) inspector.endTab(previous.sessionId);
+    // shortcut: DevTools close when another tab comes forward instead of
+    // following it; reopen them there if switching tabs while inspecting is common.
+    if (devtools?.targetId) void devtools.close();
     activeTargetId = current.targetId;
     activations += 1;
     current.lastActive = activations;
@@ -224,6 +245,7 @@ export const createBrowserRuntime = ({
     clearTimeout(current.navigationTimer);
     contextMenu.forget(current.sessionId);
     inspector.endTab(current.sessionId);
+    if (devtools?.targetId === targetId) void devtools.close();
     if (activeTargetId !== targetId) {
       notifyTabs();
       return;
@@ -268,6 +290,7 @@ export const createBrowserRuntime = ({
 
   const handleTargetEvent = (event) => {
     const info = event.params.targetInfo;
+    if (event.method === 'Target.targetCreated') devtools?.targetCreated(info);
     if (event.method === 'Target.targetCreated' && info?.type === 'page' && info.subtype !== 'prerender'
       && (sharedProject
         ? (sharedProject.owner(info.targetId) === scopeId || (info.openerId && sharedProject.owner(info.openerId) === scopeId))
@@ -287,6 +310,10 @@ export const createBrowserRuntime = ({
       if (typeof info.url === 'string') current.url = info.url;
       if (typeof info.title === 'string') current.title = info.title;
     } else if (event.method === 'Target.targetDestroyed') {
+      if (devtools?.targetDestroyed(event.params.targetId)) {
+        surface.retarget();
+        notifyTabs();
+      }
       removeTab(event.params.targetId);
     } else if (event.method === 'Target.detachedFromTarget') {
       const current = sessions.get(event.params.sessionId);
@@ -348,7 +375,7 @@ export const createBrowserRuntime = ({
     let nextContextId = null;
     try {
       const [proxyAddress, processInfo] = sharedProject
-        ? [null, await sharedProject.ensure()]
+        ? await sharedProject.ensure()
         : await Promise.all([proxy.listen(), chrome.ensure()]);
       if (closed) throw new Error('Browser runtime is closed');
       nextCdp = await connectCdp(processInfo.endpoint);
@@ -363,9 +390,18 @@ export const createBrowserRuntime = ({
       if (closed) throw new Error('Browser runtime is closed');
       cdp = nextCdp;
       contextId = nextContextId;
+      devtools = createDevTools({
+        cdp,
+        endpoint: processInfo.endpoint,
+        proxyAddress,
+        scopeContextId: contextId,
+        sharedProfile: sharedProject !== null,
+        onCopy: (text) => offerCopy(text, { devtools: true }),
+      });
       cdp.onClose(markDead);
       eventCleanup = cdp.onEvent(handleEvent);
       await cdp.send('Target.setDiscoverTargets', { discover: true });
+      await applyScale();
     } catch (error) {
       if (nextContextId && nextCdp?.isOpen) {
         await nextCdp.send('Target.disposeBrowserContext', { browserContextId: nextContextId }).catch(() => {});
@@ -436,6 +472,12 @@ export const createBrowserRuntime = ({
   };
   runtime.agentPage = async (tabId) => useTab(await agentTab(tabId));
 
+  // The shared surface shows the active tab, or its DevTools while they are open.
+  runtime.surfacePage = async () => {
+    const page = await runtime.ensurePage();
+    return devtools?.targetId === page.targetId ? devtools.page : page;
+  };
+
   // browser.open without a tab never replaces the viewer's page: it opens a
   // background tab, unless the viewer is on an untouched blank tab. Either
   // way the page is the agent's, so browser.close may close it.
@@ -473,12 +515,48 @@ export const createBrowserRuntime = ({
   };
 
   const applyViewportToTabs = async () => {
-    const viewport = effectiveViewport();
+    // Starting the browser can change the pixel ratio, so the size comes after.
     const page = await runtime.ensurePage();
+    const viewport = effectiveViewport();
     await applyViewport(page.cdp, page.sessionId, viewport);
     await Promise.allSettled([...tabs.values()]
       .filter((current) => current.sessionId !== page.sessionId)
       .map((current) => applyViewport(cdp, current.sessionId, viewport)));
+  };
+
+  // Chrome caps a screencast at its screen's pixel ratio, whatever a page
+  // emulates, so the headless screen takes the viewer's ratio. Its size in CSS
+  // pixels stays, so sites see only devicePixelRatio change, as on the
+  // viewer's own display.
+  const applyScale = async () => {
+    if (requestedScale === scale || primaryScreen === false || !cdp) return;
+    const next = requestedScale;
+    try {
+      if (!primaryScreen) {
+        const [screen] = (await cdp.send('Emulation.getScreenInfos')).screenInfos;
+        primaryScreen = { id: screen.id, width: screen.width, height: screen.height };
+      }
+      // Takes device pixels; getScreenInfos answers in CSS pixels.
+      await cdp.send('Emulation.updateScreen', {
+        screenId: primaryScreen.id,
+        width: Math.round(primaryScreen.width * next),
+        height: Math.round(primaryScreen.height * next),
+        devicePixelRatio: next,
+      });
+    } catch {
+      // Chrome before Emulation.updateScreen keeps 1x frames.
+      primaryScreen ||= false;
+      return;
+    }
+    scale = next;
+    const viewport = effectiveViewport();
+    await Promise.allSettled([...tabs.values()].map(async (current) => {
+      // A live ratio change leaves a mobile page without a viewport tag at a
+      // fraction of its 980px fallback width until the emulation starts over.
+      if (viewport.mobile) await cdp.sendSession(current.sessionId, 'Emulation.clearDeviceMetricsOverride');
+      await applyViewport(cdp, current.sessionId, viewport);
+    }));
+    await devtools?.resize(devtoolsSize());
   };
 
   runtime.configureViewport = async ({ mode, source, width, height, mobile }) => {
@@ -502,8 +580,12 @@ export const createBrowserRuntime = ({
   // The CSS size the viewer's panel can show. A fixed viewport keeps its own
   // size and the host letterboxes it.
   runtime.setPanelSize = async (size) => {
-    viewportConfig = { ...viewportConfig, panel: size };
+    viewportConfig = { ...viewportConfig, panel: { width: size.width, height: size.height } };
+    requestedScale = viewerScale(size.scale);
+    await applyScale();
     if (viewportConfig.mode === 'auto') await applyViewportToTabs();
+    // DevTools always fill the panel, whatever size the page keeps.
+    await devtools?.resize(devtoolsSize());
     const { width, height } = effectiveViewport();
     return { width, height };
   };
@@ -515,6 +597,21 @@ export const createBrowserRuntime = ({
     await contextMenu.close();
     if (name === 'tab-new') {
       await openTab();
+      return;
+    }
+    if (name === 'devtools') {
+      if (parameters.open) {
+        const page = await runtime.ensurePage();
+        if (devtools.targetId === page.targetId) return;
+        await devtools.open(page.targetId, { size: devtoolsSize(), colorScheme: parameters.colorScheme }).catch(async (error) => {
+          await devtools.close();
+          throw error;
+        });
+      } else {
+        await devtools?.close();
+      }
+      surface.retarget();
+      notifyTabs();
       return;
     }
     if (name === 'tab-select' || name === 'tab-close') {
@@ -562,7 +659,11 @@ export const createBrowserRuntime = ({
   const execute = createBrowserActions(runtime);
   const surface = createSurface(runtime);
 
+  // Text copied in the shared browser, for the dock to put on the viewer's clipboard.
   let copyRequest = null;
+  const offerCopy = (text, { devtools = false } = {}) => {
+    copyRequest = { id: crypto.randomUUID(), text: text.length > GUEST_CLIPBOARD_TEXT_MAX ? null : text, at: Date.now(), devtools };
+  };
   const contextMenu = createContextMenu({
     navigationState: () => ({ canGoBack: runtime.canGoBack, canGoForward: runtime.canGoForward }),
     readSelection: () => surface.clipboard(),
@@ -570,7 +671,7 @@ export const createBrowserRuntime = ({
       if (action === 'back' || action === 'forward' || action === 'reload') {
         void runtime.command(action).catch(() => {});
       } else if (action === 'copy') {
-        copyRequest = { id: crypto.randomUUID(), text: selection.length > GUEST_CLIPBOARD_TEXT_MAX ? null : selection, at: Date.now() };
+        offerCopy(selection);
       }
     },
   });
@@ -614,7 +715,17 @@ export const createBrowserRuntime = ({
   runtime.surfaceInput = (events, theme) => surface.input(events, theme);
   runtime.surfaceControl = (controller) => surface.control(controller);
   runtime.surfaceResize = (size) => surface.resize(size);
-  runtime.surfaceClipboard = () => surface.clipboard();
+  // DevTools copy some things themselves on Cmd/Ctrl+C, such as a selected
+  // element in Elements; the host reads right after the chord, so that copy
+  // goes out here instead of through the dock.
+  runtime.surfaceClipboard = async () => {
+    if (copyRequest?.devtools && copyRequest.text && Date.now() - copyRequest.at < 1_000) {
+      const { text } = copyRequest;
+      copyRequest = null;
+      return text;
+    }
+    return surface.clipboard();
+  };
   runtime.onDead = (listener) => {
     deathListeners.add(listener);
     return () => deathListeners.delete(listener);
@@ -627,10 +738,8 @@ export const createBrowserRuntime = ({
     if (closed) return;
     closed = true;
     shutdownController.abort(new DOMException('Browser runtime stopped', 'AbortError'));
-    // This Chrome serves this runtime alone, so nothing in it needs undoing.
-    // Stopping it first keeps it from outliving a service the host is about to
-    // kill, and fails the CDP calls that the work below may still wait on.
     if (sharedProject) {
+      await devtools?.dispose();
       // Closing a chat must not stop another chat's Chrome. Close only this
       // chat's tabs before relinquishing its project browser reference.
       await Promise.allSettled([...tabs.keys()].map((targetId) =>
@@ -640,6 +749,7 @@ export const createBrowserRuntime = ({
       await chrome.close();
     }
     cdp?.close();
+    if (!sharedProject) await devtools?.dispose();
     await surface.close();
     inspector.close();
     await pagePromise?.catch(() => {});

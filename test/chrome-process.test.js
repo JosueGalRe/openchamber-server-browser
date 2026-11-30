@@ -42,7 +42,7 @@ test('persistent profile ignores stale DevToolsActivePort and starts a fresh Chr
     const profileDir = path.join(root, 'persistent');
     fs.mkdirSync(profileDir);
     fs.writeFileSync(path.join(profileDir, 'DevToolsActivePort'),
-      '34711\\n/devtools/browser/no-longer-running\\n');
+      '34711\n/devtools/browser/no-longer-running\n');
     const browser = createChromeProcess({ chromePath: chromium, profileDir, startupTimeoutMs: 20000 });
     try {
       const info = await browser.ensure();
@@ -71,9 +71,25 @@ exit 9
     try {
       await assert.rejects(browser.ensure(), /Chrome exited during startup/);
       await assert.rejects(browser.ensure(), /Chrome exited during startup/);
-      assert.equal(fs.readFileSync(marker, 'utf8').trim().split('\\n').length, 2);
+      assert.equal(fs.readFileSync(marker, 'utf8').trim().split('\n').length, 2);
     } finally {
       await browser.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+test('closing a failed spawn does not wait for an exit from a process that never started',
+  { skip: process.platform === 'win32' ? 'POSIX executable fixture' : false, timeout: 2000 }, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-chrome-spawn-'));
+    const launcher = path.join(root, 'fake-chrome');
+    const profileDir = path.join(root, 'profile');
+    fs.writeFileSync(launcher, '#!/nonexistent/openchamber-fixture-interpreter\n', { mode: 0o700 });
+    const browser = createChromeProcess({ chromePath: launcher, profileDir });
+    try {
+      await assert.rejects(browser.ensure(), /Chrome failed to spawn/);
+      await browser.close();
+      assert.ok(fs.existsSync(profileDir));
+    } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });

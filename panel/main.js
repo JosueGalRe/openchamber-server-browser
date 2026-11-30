@@ -114,6 +114,15 @@
     return true;
   };
 
+  // node_modules/@openchamber/sdk/dist/manifest.js
+  var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
+  var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
+
+  // node_modules/@openchamber/sdk/dist/session-events.js
+  var GUEST_SESSION_EVENT_TYPES = ["turn-finished", "turn-failed", "permission-asked", "question-asked"];
+  var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
+  var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
+
   // node_modules/@openchamber/sdk/dist/file-editor.js
   var GUEST_FILE_EDITOR_CONTENT_MAX = 2e7;
   var GUEST_FILE_EDITOR_VERSION_MAX = 256;
@@ -1370,6 +1379,8 @@
   var BROWSER_PROVIDER_IDLE_MS = 10 * 6e4;
   var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
   var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 6e4;
+  var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 6e4;
+  var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
 
   // node_modules/@openchamber/sdk/dist/service-surface.js
   var SURFACE_CONTROLLERS = ["none", "agent", "user"];
@@ -1517,30 +1528,30 @@
   var smallRadius = `calc(${radius} - 4px)`;
   var mix = (color, pct, base = "transparent") => `color-mix(in srgb, ${color} ${pct}%, ${base})`;
   var focusFill = `background-image: linear-gradient(${hover}, ${hover});`;
-  var field = (edge) => `box-shadow: inset 0 0 0 1px ${edge}, var(--oc-sdk-field-lift);`;
+  var field = (edge, width = "0.5px") => `box-shadow: inset 0 0 0 ${width} ${edge}, var(--oc-sdk-field-lift);`;
   var raised = "border-color: var(--oc-sdk-edge); box-shadow: var(--oc-sdk-raised-lift);";
   var litButton = "box-shadow: var(--oc-sdk-lit);";
-  var darkLift = `inset 0 1px 0 0 ${mix(fg, 1.5)}, 0 1px 1px 0 rgb(0 0 0 / 0.28), 0 2px 3px -2px rgb(0 0 0 / 0.2)`;
+  var darkLift = `inset 0 0.5px 0 0 ${mix(fg, 8)}, 0 1px 2px 0 rgb(0 0 0 / 0.4)`;
   var THEME_VARS = `
 :root {
-  --oc-sdk-edge: ${mix(fg, 10)};
+  --oc-sdk-edge: ${mix(fg, 16)};
   --oc-sdk-field-bg: ${elevated};
   --oc-sdk-raised-bg: ${bg};
   --oc-sdk-field-lift: inset 0 1px 2px 0 rgb(0 0 0 / 0.04);
-  --oc-sdk-raised-lift: 0 1px 2px 0 rgb(0 0 0 / 0.06);
-  --oc-sdk-lit: inset 0 1px 0 0 rgb(255 255 255 / 0.45), 0 1px 2px 0 rgb(0 0 0 / 0.08);
-  --oc-sdk-float-edge: rgb(0 0 0 / 0.1);
-  --oc-sdk-float: inset 0 1px 0 0 rgb(255 255 255 / 0.8), inset 0 0 0 1px rgb(0 0 0 / 0.04), 0 1px 2px -0.5px rgb(0 0 0 / 0.08), 0 4px 8px -2px rgb(0 0 0 / 0.08), 0 12px 20px -4px rgb(0 0 0 / 0.08);
+  --oc-sdk-raised-lift: 0 1px 1.5px 0 rgb(0 0 0 / 0.08);
+  --oc-sdk-lit: inset 0 1px 0 0 rgb(255 255 255 / 0.2), 0 1px 1.5px 0 rgb(0 0 0 / 0.1);
+  --oc-sdk-float-edge: rgb(0 0 0 / 0.14);
+  --oc-sdk-float: inset 0 1px 0 0 rgb(255 255 255 / 0.7), 0 1px 2px -0.5px rgb(0 0 0 / 0.06), 0 4px 8px -2px rgb(0 0 0 / 0.08), 0 12px 20px -4px rgb(0 0 0 / 0.06);
 }
 :root[data-oc-theme="dark"] {
-  --oc-sdk-edge: ${mix(fg, 6)};
+  --oc-sdk-edge: ${mix(fg, 14)};
   --oc-sdk-field-bg: ${mix(bg, 50, elevated)};
   --oc-sdk-raised-bg: ${elevated};
   --oc-sdk-field-lift: ${darkLift};
   --oc-sdk-raised-lift: ${darkLift};
-  --oc-sdk-lit: inset 0 1px 0 0 ${mix(fg, 1.5)}, 0 1px 1px 0 rgb(0 0 0 / 0.28), 0 2px 3px -2px rgb(0 0 0 / 0.2);
-  --oc-sdk-float-edge: rgb(0 0 0 / 0.36);
-  --oc-sdk-float: inset 0 1px 0 0 rgb(255 255 255 / 0.06), inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 1px 1px -0.5px rgb(0 0 0 / 0.22), 0 3px 3px -1.5px rgb(0 0 0 / 0.2), 0 6px 6px -3px rgb(0 0 0 / 0.16);
+  --oc-sdk-lit: ${darkLift};
+  --oc-sdk-float-edge: rgb(0 0 0 / 0.55);
+  --oc-sdk-float: inset 0 1px 0 0 rgb(255 255 255 / 0.04), inset 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 8px 16px 0 rgb(0 0 0 / 0.25), 0 4px 8px 0 rgb(0 0 0 / 0.25);
 }`;
   var tone = (name) => {
     const color = v(`status-${name}`, "currentColor");
@@ -1637,6 +1648,8 @@ textarea.oc-sdk-input { height: auto; padding: 8px 10px; resize: vertical; }
 .oc-sdk-progress-label { display: flex; justify-content: space-between; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .oc-sdk-progress-track { height: 6px; overflow: hidden; }
 .oc-sdk-progress-fill { height: 100%; transform-origin: left; transition: transform 200ms ease-out; }
+.oc-sdk-progress-value { display: inline-flex; align-items: center; gap: 2px; }
+.oc-sdk-progress[data-done="true"] .oc-sdk-progress-value { font-weight: 600; }
 
 .oc-sdk-menu { position: relative; display: inline-flex; }
 
@@ -1675,8 +1688,8 @@ ${tone("success")}${tone("warning")}${tone("error")}${tone("info")}
 .oc-sdk-input { border-radius: ${controlRadius}; background: var(--oc-sdk-field-bg); color: ${elevatedFg}; ${field("var(--oc-sdk-edge)")} transition: background 150ms ease-out; }
 .oc-sdk-input::placeholder { color: ${muted}; }
 .oc-sdk-input:hover:not(:focus) { background-image: linear-gradient(${hover}, ${hover}); }
-.oc-sdk-input:focus, .oc-sdk-input:focus-visible { ${field(mix(fg, 26))} }
-.oc-sdk-field[data-invalid="true"] .oc-sdk-input, .oc-sdk-field[data-invalid="true"] .oc-sdk-input:focus { ${field(v("status-error", "red"))} }
+.oc-sdk-input:focus, .oc-sdk-input:focus-visible { ${field(mix(fg, 26), "1px")} }
+.oc-sdk-field[data-invalid="true"] .oc-sdk-input, .oc-sdk-field[data-invalid="true"] .oc-sdk-input:focus { ${field(v("status-error", "red"), "1px")} }
 .oc-sdk-input[data-mono="true"] { font-family: ${mono}; }
 
 .oc-sdk-search-icon { color: ${muted}; }
@@ -1689,7 +1702,7 @@ ${tone("success")}${tone("warning")}${tone("error")}${tone("info")}
 .oc-sdk-trigger[aria-expanded="true"] { background-image: linear-gradient(${active}, ${active}); }
 .oc-sdk-trigger-value[data-empty="true"] { color: ${muted}; }
 .oc-sdk-trigger-chevron { color: ${muted}; }
-/* The app's dropdown light: lit top, hairline rings and a layered shadow. Its outer ring is the border, over the page like the app's. */
+/* The app's floating level: the glass edge (a hairline ring and a lit top line, dark outside and light inside in dark themes) over soft shadows. The outer ring is the border, over the page like the app's. */
 .oc-sdk-popup { --surface-foreground: ${elevatedFg}; border-color: var(--oc-sdk-float-edge); border-radius: 12px; background: ${elevated}; background-clip: padding-box; color: ${elevatedFg}; box-shadow: var(--oc-sdk-float); }
 .oc-sdk-option { border-radius: 8px; }
 .oc-sdk-option[data-active="true"] { background: ${hover}; }
@@ -1721,7 +1734,8 @@ ${tone("success")}${tone("warning")}${tone("error")}${tone("info")}
 .oc-sdk-tabs[data-track="true"] .oc-sdk-tab[aria-selected="true"] { color: ${elevatedFg}; background: var(--oc-sdk-raised-bg); ${raised} }
 .oc-sdk-tab-count { color: ${muted}; }
 
-.oc-sdk-badge { border-radius: 9999px; background: ${hover}; color: ${muted}; }
+/* The app's neutral badge: a step of the text colour, the same in every theme. */
+.oc-sdk-badge { border-radius: 9999px; background: ${mix(fg, 6)}; color: ${muted}; }
 .oc-sdk-badge[data-tone] { color: var(--oc-sdk-tone-text, var(--oc-sdk-tone)); background: ${mix("var(--oc-sdk-tone)", 15)}; }
 
 .oc-sdk-row { border-radius: 6px; transition: background 120ms ease-out; }
@@ -1747,8 +1761,11 @@ ${tone("success")}${tone("warning")}${tone("error")}${tone("info")}
 .oc-sdk-separator::before, .oc-sdk-separator::after { background: ${mix(border, 40)}; }
 
 .oc-sdk-progress-label { color: ${muted}; }
-.oc-sdk-progress-track { border-radius: 9999px; background: ${border}; }
+/* The app's progress: a groove a step of the text colour, green once done. Older bundles mark done only through aria-valuenow. */
+.oc-sdk-progress-track { border-radius: 9999px; background: ${mix(fg, 6)}; }
 .oc-sdk-progress-fill { border-radius: 9999px; background: var(--oc-sdk-tone, ${primary}); }
+.oc-sdk-progress-track[aria-valuenow="100"] > .oc-sdk-progress-fill:not([data-tone]) { background: ${v("status-success", "currentColor")}; }
+.oc-sdk-progress[data-done="true"] .oc-sdk-progress-value { color: ${v("success-text", "inherit")}; }
 
 .oc-sdk-text a { color: ${primaryText}; text-decoration: underline; text-underline-offset: 2px; }
 .oc-sdk-text img { border-radius: 8px; border: 1px solid ${mix(border, 60)}; }
@@ -1758,144 +1775,13 @@ ${GUEST_SCROLLBAR_CSS}
 ${UI_SIZE_CSS}
 ${GUEST_UI_LOOK_CSS}`;
 
-  // node_modules/@openchamber/sdk/dist/ui/dom.js
-  var STYLE_ID = "oc-sdk-ui-style";
-  var clearNode = (node) => {
-    while (node.firstChild) {
-      node.removeChild(node.firstChild);
-    }
-  };
-  var ensureStyle = (css) => {
-    const existing = document.getElementById(STYLE_ID);
-    if (existing instanceof HTMLStyleElement) {
-      if (existing.textContent !== css) {
-        existing.textContent = css;
-      }
-      return;
-    }
-    installGuestScrollbarActivity(document);
-    const style = document.createElement("style");
-    style.id = STYLE_ID;
-    style.textContent = css;
-    document.head.appendChild(style);
-  };
-  var el = (tag, className) => {
-    const node = document.createElement(tag);
-    if (className) {
-      node.className = className;
-    }
-    return node;
-  };
-  var button = (className) => {
-    const node = el("button", className);
-    node.type = "button";
-    return node;
-  };
-
-  // node_modules/@openchamber/sdk/dist/ui/navigation.js
-  var navigationKey = (event, axis = "vertical") => {
-    const [next, previous] = axis === "vertical" ? ["ArrowDown", "ArrowUp"] : ["ArrowRight", "ArrowLeft"];
-    if (event.key === next || event.ctrlKey && event.key.toLowerCase() === "n")
-      return "next";
-    if (event.key === previous || event.ctrlKey && event.key.toLowerCase() === "p")
-      return "previous";
-    if (event.key === "Home")
-      return "first";
-    if (event.key === "End")
-      return "last";
-    return null;
-  };
-  var moveListSelection = (items, currentId, key) => {
-    const enabled = items.filter((item) => !item.disabled);
-    if (enabled.length === 0) {
-      return null;
-    }
-    const first = enabled[0];
-    const last = enabled[enabled.length - 1];
-    if (key === "first" || !first || !last) {
-      return first?.id ?? null;
-    }
-    if (key === "last") {
-      return last.id;
-    }
-    const index = enabled.findIndex((item) => item.id === currentId);
-    if (index === -1) {
-      return key === "next" ? first.id : last.id;
-    }
-    const target = enabled[Math.min(enabled.length - 1, Math.max(0, index + (key === "next" ? 1 : -1)))];
-    return target?.id ?? null;
-  };
-
-  // node_modules/@openchamber/sdk/dist/ui/tabs.js
-  var mountTabs = (root2, initial) => {
-    ensureStyle(UI_CSS);
-    let props = initial;
-    const track = el("div", "oc-sdk oc-sdk-tabs");
-    track.setAttribute("role", "tablist");
-    root2.append(track);
-    const paint = () => {
-      clearNode(track);
-      track.dataset.track = props.trackBackground ? "true" : "false";
-      for (const item of props.items) {
-        const tab = button("oc-sdk-tab");
-        tab.setAttribute("role", "tab");
-        const active2 = item.id === props.activeId;
-        tab.setAttribute("aria-selected", active2 ? "true" : "false");
-        tab.tabIndex = active2 ? 0 : -1;
-        tab.dataset.id = item.id;
-        const label = el("span");
-        label.textContent = item.label;
-        tab.append(label);
-        if (item.count !== void 0) {
-          const count = el("span", "oc-sdk-tab-count");
-          count.textContent = String(item.count);
-          tab.append(count);
-        }
-        tab.addEventListener("click", () => {
-          if (item.id !== props.activeId)
-            props.onChange(item.id);
-        });
-        track.append(tab);
-      }
-    };
-    const onKeyDown = (event) => {
-      const step = navigationKey(event, "horizontal");
-      if (!step) {
-        return;
-      }
-      const next = moveListSelection(props.items, props.activeId, step);
-      if (next && next !== props.activeId) {
-        event.preventDefault();
-        props.onChange(next);
-        const tab = track.querySelector(`[data-id="${CSS.escape(next)}"]`);
-        if (tab instanceof HTMLElement)
-          tab.focus();
-      }
-    };
-    track.addEventListener("keydown", onKeyDown);
-    paint();
-    return {
-      update: (next) => {
-        props = { ...props, ...next };
-        paint();
-      },
-      dispose: () => {
-        track.removeEventListener("keydown", onKeyDown);
-        track.remove();
-      }
-    };
-  };
-
   // src/panel.js
   var host = connectHost();
   var root = document.querySelector("#root");
   if (!root) throw new Error("Missing panel root");
-  var scopeSelect = document.createElement("fieldset");
-  scopeSelect.className = "session-tabs";
-  scopeSelect.setAttribute("aria-label", "Browser sessions");
-  scopeSelect.addEventListener("keydown", (event) => {
-    if (scopeSelect.disabled) event.stopPropagation();
-  }, true);
+  var scopeSelect = document.createElement("select");
+  scopeSelect.className = "scope-select";
+  scopeSelect.setAttribute("aria-label", "Browser session");
   var status = document.createElement("span");
   status.className = "status";
   status.setAttribute("role", "status");
@@ -1965,15 +1851,43 @@ ${GUEST_UI_LOOK_CSS}`;
   selectCompatibility.className = "toolbar-button select-compatibility";
   selectCompatibility.setAttribute("aria-pressed", "false");
   setIcon(selectCompatibility, (svg) => {
-    addPath(svg, "M5 6.5h14v11H5z");
-    addPath(svg, "m9 10 3 3 3-3");
+    addPath(svg, "m7 15 5 5 5-5");
+    addPath(svg, "m7 9 5-5 5 5");
   });
+  var devtoolsToggle = document.createElement("button");
+  devtoolsToggle.type = "button";
+  devtoolsToggle.className = "toolbar-button devtools-toggle";
+  devtoolsToggle.setAttribute("aria-pressed", "false");
+  setIcon(devtoolsToggle, (svg) => {
+    addPath(svg, "m8 7-5 5 5 5");
+    addPath(svg, "m16 7 5 5-5 5");
+    addLine(svg, { x1: "14", y1: "4", x2: "10", y2: "20" });
+  });
+  var keyboardToggle = document.createElement("button");
+  keyboardToggle.type = "button";
+  keyboardToggle.className = "toolbar-button keyboard-toggle";
+  keyboardToggle.setAttribute("aria-pressed", "false");
+  setIcon(keyboardToggle, (svg) => {
+    addPath(svg, "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z");
+    addPath(svg, "M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8");
+  });
+  var typingField = document.createElement("textarea");
+  typingField.className = "typing-field";
+  typingField.autocomplete = "off";
+  typingField.autocapitalize = "off";
+  typingField.spellcheck = false;
+  typingField.setAttribute("aria-label", "Text to type into the page");
   var address = document.createElement("input");
-  address.type = "url";
+  address.type = "text";
+  address.inputMode = "url";
+  address.enterKeyHint = "go";
+  address.autocapitalize = "off";
   address.placeholder = "https://example.com";
   address.autocomplete = "off";
   address.spellcheck = false;
   address.setAttribute("aria-label", "Address");
+  var omnibox = document.createElement("div");
+  omnibox.className = "omnibox";
   var VIEWPORT_PRESETS = Object.freeze({
     mobile: Object.freeze({ label: "Mobile", width: 390, height: 844, mobile: true }),
     tablet: Object.freeze({ label: "Tablet", width: 768, height: 1024, mobile: false }),
@@ -2013,18 +1927,20 @@ ${GUEST_UI_LOOK_CSS}`;
     addPath(svg, "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z");
     addLine(svg, { x1: "11", y1: "18", x2: "13", y2: "18" });
   });
+  var MAX_SIZE = 3840;
   var sizeInput = (label) => {
     const input = document.createElement("input");
-    input.type = "number";
-    input.min = "1";
-    input.max = "3840";
-    input.step = "1";
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.pattern = "[1-9][0-9]*";
+    input.title = `A whole number of pixels up to ${MAX_SIZE}`;
     input.required = true;
     input.setAttribute("aria-label", label);
     return input;
   };
   var widthInput = sizeInput("Viewport width");
   var heightInput = sizeInput("Viewport height");
+  heightInput.enterKeyHint = "done";
   var times = document.createElement("span");
   times.textContent = "\xD7";
   times.setAttribute("aria-hidden", "true");
@@ -2043,7 +1959,6 @@ ${GUEST_UI_LOOK_CSS}`;
     addLine(svg, { x1: "6", y1: "6", x2: "18", y2: "18" });
     addLine(svg, { x1: "18", y1: "6", x2: "6", y2: "18" });
   });
-  var DOCK_HEIGHT = 104;
   var CONSOLE_HEIGHT = 132;
   var consoleOpen = false;
   var consoleEntries = null;
@@ -2058,6 +1973,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var warningCount = document.createElement("span");
   warningCount.className = "problem-warnings";
   problems.append(errorCount, warningCount);
+  omnibox.append(address, problems);
   var consolePanel = document.createElement("section");
   consolePanel.id = "console";
   consolePanel.className = "console";
@@ -2139,6 +2055,7 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var pageTabsSignature = "";
   var renderPageTabs = (selected, disabled) => {
+    newTab.hidden = !selected;
     newTab.disabled = disabled;
     const items = selected?.tabs ?? [];
     const signature = JSON.stringify([items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
@@ -2191,39 +2108,42 @@ ${tab.url}`;
   chatButton.className = "chat-button";
   chatButton.textContent = "Open for this chat";
   chatButton.hidden = true;
-  var scopeRow = document.createElement("div");
-  scopeRow.className = "row scope-row";
-  scopeRow.append(scopeSelect, chatButton, status);
-  var pageTabsRow = document.createElement("div");
-  pageTabsRow.className = "row page-tabs-row";
-  pageTabsRow.append(pageTabs, newTab);
+  var divider = () => {
+    const element = document.createElement("span");
+    element.className = "divider";
+    element.setAttribute("aria-hidden", "true");
+    return element;
+  };
+  var viewportGroup = document.createElement("div");
+  viewportGroup.className = "viewport-group";
+  viewportGroup.setAttribute("role", "group");
+  viewportGroup.setAttribute("aria-label", "Viewport");
+  viewportGroup.append(mobileToggle, viewportSelect, rotate);
+  var tabStrip = document.createElement("div");
+  tabStrip.className = "row tab-strip";
+  tabStrip.append(scopeSelect, divider(), pageTabs, newTab, status, chatButton);
   var navigationRow = document.createElement("div");
   navigationRow.className = "row navigation-row";
-  navigationRow.append(back, forward, reload, address, customSize, problems, viewportSelect, rotate, mobileToggle, selectCompatibility);
-  root.append(scopeRow, pageTabsRow, navigationRow, consolePanel);
+  navigationRow.append(back, forward, reload, omnibox, customSize, divider(), viewportGroup, divider(), devtoolsToggle, selectCompatibility, keyboardToggle);
+  root.append(tabStrip, navigationRow, consolePanel);
+  document.body.append(typingField);
+  var requestedHeight = null;
+  var syncHeight = () => {
+    if (!root.clientWidth) return;
+    const height = Math.ceil(navigationRow.getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
+    if (height === requestedHeight) return;
+    requestedHeight = height;
+    void host.setHeight(height).catch(() => {
+      requestedHeight = null;
+    });
+  };
   var state = null;
   var requestPending = false;
   var refreshPending = false;
   var commandError = null;
   var serviceError = null;
   var addressDirty = false;
-  var tabsSignature = "";
-  var pendingTabFocusId = null;
-  var tabs = mountTabs(scopeSelect, {
-    items: [],
-    activeId: "",
-    trackBackground: true,
-    onChange: (scopeId) => {
-      if (!state || requestPending || !dockUsable()) return;
-      pendingTabFocusId = scopeId;
-      void request("/browser/select", { scopeId, generation: state.generation }).then((succeeded) => {
-        if (succeeded) addressDirty = false;
-        else pendingTabFocusId = null;
-        render();
-      });
-    }
-  });
-  scopeSelect.querySelector('[role="tablist"]').setAttribute("aria-label", "Browser sessions");
+  var scopeOptionsSignature = "";
   var parseState = (body) => {
     const value = JSON.parse(body);
     if (!value || typeof value !== "object" || !Array.isArray(value.scopes)) throw new Error("Invalid browser state");
@@ -2250,30 +2170,21 @@ ${tab.url}`;
     const scopes = state?.scopes ?? [];
     const selected = scopes.find((scope) => scope.id === state?.selectedScopeId) ?? null;
     const usable = dockUsable();
-    scopeSelect.disabled = requestPending || scopes.length < 2 || !usable;
+    scopeSelect.hidden = scopes.length < 2;
+    scopeSelect.disabled = requestPending || !usable;
     const chat = currentChat();
     chatButton.hidden = !chat || Boolean(scopeForChat(chat));
     chatButton.disabled = requestPending || !usable;
     if (chat) chatButton.title = `Open a browser for ${chat.title}`;
-    const items = scopes.map((scope) => ({ id: String(scope.id), label: scopeLabel(scope) }));
-    const activeId = selected ? String(selected.id) : "";
-    const signature = JSON.stringify([items, activeId]);
-    if (signature !== tabsSignature) {
-      const focusedId = pendingTabFocusId ?? document.activeElement?.dataset.id;
-      tabs.update({ items, activeId });
-      tabsSignature = signature;
-      for (const button2 of scopeSelect.querySelectorAll('[role="tab"]')) {
-        if (button2.dataset.id === focusedId) {
-          button2.focus();
-          pendingTabFocusId = null;
-        }
-      }
+    const options = scopes.map((scope) => [String(scope.id), scopeLabel(scope)]);
+    const signature = JSON.stringify(options);
+    if (signature !== scopeOptionsSignature) {
+      scopeOptionsSignature = signature;
+      scopeSelect.replaceChildren(...options.map(([id, label]) => new Option(label, id)));
     }
-    for (const button2 of scopeSelect.querySelectorAll('[role="tab"]')) {
-      const scope = scopes.find((item) => String(item.id) === button2.dataset.id);
-      const page = scope.title || (scope.url === "about:blank" ? "" : scope.url);
-      button2.title = `${page ? `${page} \u2014 ` : ""}${scope.directory} \xB7 ${scope.sessionId}`;
-    }
+    if (!requestPending) scopeSelect.value = selected ? String(selected.id) : "";
+    const page = selected?.title || (selected?.url === "about:blank" ? "" : selected?.url);
+    scopeSelect.title = selected ? `${page ? `${page} \u2014 ` : ""}${selected.directory} \xB7 ${selected.sessionId}` : "";
     if (!addressDirty) address.value = selected?.url === "about:blank" ? "" : String(selected?.url ?? "");
     const disabled = requestPending || !selected || !usable;
     renderPageTabs(selected, disabled);
@@ -2288,6 +2199,20 @@ ${tab.url}`;
     const compatibilityLabel = compatibilityEnabled ? "Disable visible native select menus" : "Show native select menus in the shared browser";
     selectCompatibility.title = compatibilityLabel;
     selectCompatibility.setAttribute("aria-label", compatibilityLabel);
+    const devtoolsOpen = selected?.devtools === true;
+    devtoolsToggle.disabled = disabled;
+    devtoolsToggle.setAttribute("aria-pressed", String(devtoolsOpen));
+    const devtoolsLabel = devtoolsOpen ? "Close Chrome DevTools and show the page" : "Open Chrome DevTools for this page";
+    devtoolsToggle.title = devtoolsLabel;
+    devtoolsToggle.setAttribute("aria-label", devtoolsLabel);
+    const inControl = state?.viewerInControl === true && Boolean(selected);
+    if (!inControl && document.activeElement === typingField) typingField.blur();
+    const typingOpen = document.activeElement === typingField;
+    keyboardToggle.disabled = !inControl;
+    keyboardToggle.setAttribute("aria-pressed", String(typingOpen));
+    const keyboardLabel = typingOpen ? "Hide the keyboard" : inControl ? "Type into the page with the keyboard" : "Tap a field in the page to take control, then type into it";
+    keyboardToggle.title = keyboardLabel;
+    keyboardToggle.setAttribute("aria-label", keyboardLabel);
     const { errors = 0, warnings = 0 } = selected?.problems ?? {};
     problems.hidden = errors + warnings === 0 && !consoleOpen;
     errorCount.textContent = errors || !warnings ? `\u2715 ${errors}` : "";
@@ -2303,7 +2228,8 @@ ${tab.url}`;
     if (customSize.hidden) viewportSelect.value = choice === "custom" ? "current" : choice;
     viewportSelect.disabled = disabled || !viewport;
     viewportSelect.title = viewport?.mode === "fixed" && viewport.source === "agent" ? "The agent chose this viewport. Pick another size to take it over." : "Viewport size";
-    rotate.disabled = disabled || viewport?.mode !== "fixed";
+    rotate.hidden = viewport?.mode !== "fixed";
+    rotate.disabled = disabled;
     mobileToggle.disabled = disabled || !viewport;
     mobileToggle.setAttribute("aria-pressed", String(viewport?.mobile === true));
     let statusState = "ready";
@@ -2330,7 +2256,7 @@ ${tab.url}`;
     status.textContent = statusMessage;
     status.title = statusTitle;
     status.setAttribute("aria-label", statusTitle);
-    scopeSelect.title = scopeSelect.disabled ? statusTitle : "";
+    status.dataset.quiet = String(statusState === "ready" || statusState === "user" && usable);
   };
   var request = async (path, payload) => {
     requestPending = true;
@@ -2378,8 +2304,17 @@ ${tab.url}`;
   var offerCopy = (copy) => {
     if (!copy || copy.id === lastCopyId) return;
     lastCopyId = copy.id;
-    const toast = copy.text === null ? { kind: "error", message: "This selection is too long to copy from the menu. Use Ctrl/Cmd+C instead." } : copy.text ? { kind: "info", message: "The selected text is ready to copy.", copy: { text: copy.text } } : { kind: "info", message: "Select text on the page to copy it." };
-    void host.toast(toast).catch(() => {
+    if (copy.text === null) {
+      void host.toast({ kind: "error", message: "This text is too long to copy from the shared browser." }).catch(() => {
+      });
+      return;
+    }
+    if (!copy.text) {
+      void host.toast({ kind: "info", message: "Select text on the page to copy it." }).catch(() => {
+      });
+      return;
+    }
+    void host.writeClipboard(copy.text).catch(() => host.toast({ kind: "info", message: "The copied text is ready.", copy: { text: copy.text } })).catch(() => {
     });
   };
   var refresh = async () => {
@@ -2406,9 +2341,8 @@ ${tab.url}`;
   problems.addEventListener("click", () => {
     consoleOpen = !consoleOpen;
     consoleEntries = null;
-    void host.setHeight(consoleOpen ? DOCK_HEIGHT + CONSOLE_HEIGHT : DOCK_HEIGHT).catch(() => {
-    });
     render();
+    syncHeight();
     void refresh();
   });
   back.addEventListener("click", () => {
@@ -2492,6 +2426,19 @@ ${tab.url}`;
     buttons[(buttons.indexOf(event.target) + step + buttons.length) % buttons.length]?.focus();
   });
   newTab.addEventListener("click", () => tabCommand("/browser/tabs/new", {}));
+  scopeSelect.addEventListener("change", () => {
+    if (!state || requestPending || !dockUsable()) return;
+    void request("/browser/select", { scopeId: scopeSelect.value, generation: state.generation }).then((succeeded) => {
+      if (succeeded) addressDirty = false;
+      render();
+    });
+  });
+  devtoolsToggle.addEventListener("click", () => {
+    if (!state) return;
+    const selected = state.scopes.find((scope) => scope.id === state.selectedScopeId);
+    if (!selected) return;
+    void request("/browser/devtools", { open: selected.devtools !== true, generation: state.generation });
+  });
   selectCompatibility.addEventListener("click", () => {
     if (!state) return;
     const selected = state.scopes.find((scope) => scope.id === state.selectedScopeId);
@@ -2503,6 +2450,14 @@ ${tab.url}`;
   });
   address.addEventListener("input", () => {
     addressDirty = true;
+  });
+  var selectAddressOnClick = false;
+  address.addEventListener("pointerdown", () => {
+    selectAddressOnClick = document.activeElement !== address;
+  });
+  address.addEventListener("click", () => {
+    if (selectAddressOnClick) address.select();
+    selectAddressOnClick = false;
   });
   var navigate = () => {
     if (!state || !address.value.trim()) return;
@@ -2530,7 +2485,7 @@ ${tab.url}`;
   };
   var closeCustomSize = () => {
     customSize.hidden = true;
-    address.hidden = false;
+    omnibox.hidden = false;
     render();
   };
   viewportSelect.addEventListener("change", () => {
@@ -2539,7 +2494,7 @@ ${tab.url}`;
     if (viewportSelect.value === "custom") {
       widthInput.value = String(current.width);
       heightInput.value = String(current.height);
-      address.hidden = true;
+      omnibox.hidden = true;
       customSize.hidden = false;
       widthInput.focus();
       widthInput.select();
@@ -2560,9 +2515,10 @@ ${tab.url}`;
   });
   var applyCustomSize = () => {
     const current = selectedViewport();
+    for (const input of [widthInput, heightInput]) input.setCustomValidity(Number(input.value) > MAX_SIZE ? input.title : "");
     if (!current || !customSize.reportValidity()) return;
     customSize.hidden = true;
-    address.hidden = false;
+    omnibox.hidden = false;
     setViewport({ mode: "fixed", width: Number(widthInput.value), height: Number(heightInput.value), mobile: current.mobile });
   };
   applySize.addEventListener("click", applyCustomSize);
@@ -2575,6 +2531,53 @@ ${tab.url}`;
       event.preventDefault();
       applyCustomSize();
     }
+  });
+  var NO_MODIFIERS = Object.freeze({ alt: false, ctrl: false, meta: false, shift: false });
+  var keyPress = (key) => ["down", "up"].map((action) => ({ type: "key", action, key, code: key, modifiers: NO_MODIFIERS }));
+  var typing = Promise.resolve();
+  var sendTyping = (events) => {
+    if (!events.length) return;
+    typing = typing.then(async () => {
+      if (!state) return;
+      const result = await host.serviceRequest({
+        method: "POST",
+        path: "/browser/type",
+        body: JSON.stringify({ events, generation: state.generation })
+      });
+      if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+    }).catch((error) => {
+      commandError = error instanceof Error ? error.message : "Typing failed";
+      render();
+    });
+  };
+  var typed = "";
+  typingField.addEventListener("input", () => {
+    const next = typingField.value;
+    let common = 0;
+    while (common < typed.length && common < next.length && typed[common] === next[common]) common += 1;
+    const events = [];
+    for (let index = typed.length; index > common; index -= 1) events.push(...keyPress("Backspace"));
+    next.slice(common).split("\n").forEach((line, index) => {
+      if (index > 0) events.push(...keyPress("Enter"));
+      if (line) events.push({ type: "text", text: line });
+    });
+    typed = next.includes("\n") ? "" : next;
+    if (!typed) typingField.value = "";
+    sendTyping(events);
+  });
+  typingField.addEventListener("keydown", (event) => {
+    if (event.key === "Backspace" && !typingField.value) sendTyping(keyPress("Backspace"));
+  });
+  typingField.addEventListener("focus", render);
+  typingField.addEventListener("blur", () => {
+    typed = "";
+    typingField.value = "";
+    render();
+  });
+  keyboardToggle.addEventListener("mousedown", (event) => event.preventDefault());
+  keyboardToggle.addEventListener("click", () => {
+    if (document.activeElement === typingField) typingField.blur();
+    else typingField.focus();
   });
   var mounted = false;
   host.onReady((context) => {
@@ -2592,9 +2595,10 @@ ${tab.url}`;
     };
     if (mounted) return;
     mounted = true;
-    void host.setHeight(DOCK_HEIGHT).catch(() => {
-    });
     render();
+    const rows = new ResizeObserver(syncHeight);
+    rows.observe(tabStrip);
+    rows.observe(navigationRow);
     void refresh();
     window.setInterval(() => {
       void refresh();

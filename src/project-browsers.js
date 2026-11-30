@@ -71,7 +71,7 @@ export const createProjectBrowsers = ({
                 // lets their manager retire the old scopes automatically.
                 for (const listener of entry.exitListeners) listener(detail);
               });
-              return instance.ensure();
+              return [proxyAddress, await instance.ensure()];
             })().catch(async (error) => {
               // Do not cache failed Chrome startups. Otherwise every later
               // action reuses the rejected promise and the service can only
@@ -85,6 +85,7 @@ export const createProjectBrowsers = ({
           }
           return pending;
         },
+        get chromePid() { return chrome?.process?.pid ?? null; },
         onExit(listener) {
           // Installed before first action, when Chrome has not started yet.
           const callbacks = entry.exitListeners;
@@ -110,6 +111,7 @@ export const createProjectBrowsers = ({
     let released = false;
     return {
       id,
+      get chromePid() { return entry.chromePid; },
       ensure: () => entry.ensure(),
       claim: (targetId, scopeId) => entry.claim(targetId, scopeId),
       owner: (targetId) => entry.owner(targetId),

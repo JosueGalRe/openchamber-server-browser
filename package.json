@@ -1,6 +1,6 @@
 {
   "name": "@gest0r1/openchamber-server-browser",
-  "version": "0.9.0-dev.2",
+  "version": "0.10.0-dev.1",
   "private": true,
   "description": "Server-owned Chrome browser provider and shared surface for OpenChamber",
   "type": "module",
@@ -21,11 +21,21 @@
         "icon": "computer",
         "entry": "panel/index.html",
         "dock": "top",
-        "size": 104
+        "size": 76,
+        "mobile": true
       },
       "page": {
         "entry": "panel/inspector.html",
-        "title": "Browser inspector"
+        "title": "Browser inspector",
+        "mobile": true
+      },
+      "statusSection": {
+        "entry": "panel/status.html",
+        "source": {
+          "path": "/status",
+          "interval": 5000
+        },
+        "height": 28
       },
       "service": {
         "entry": "service/main.js",
@@ -40,7 +50,8 @@
             "google-chrome",
             "git",
             "lsof",
-            "ps"
+            "ps",
+            "top"
           ]
         }
       }
@@ -54,7 +65,7 @@
     "package": "node scripts/package.mjs"
   },
   "dependencies": {
-    "@openchamber/sdk": "2.5.3",
+    "@openchamber/sdk": "2.6.0",
     "ws": "8.18.3"
   },
   "devDependencies": {
