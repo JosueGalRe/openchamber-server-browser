@@ -65,7 +65,11 @@ Each [release](https://github.com/JosueGalRe/openchamber-server-browser/releases
 
 No cross-platform or long-running stability claim is made.
 
-For manual checks, use an isolated OpenChamber host with its own data directory, rather than a host you use day to day.
+For manual checks, use an isolated OpenChamber host with its own data directory, rather than a host you use day to day. From an OpenChamber checkout, after `bun run build:web`, run `HOME=<dir> OPENCHAMBER_DATA_DIR=<dir>/data node packages/web/bin/cli.js serve --port <port> --foreground` in `packages/web`, then install the ZIP with `curl --data-binary @<zip> -H 'content-type: application/octet-stream' 'http://127.0.0.1:<port>/api/guests/upload?replace=true'`.
+- Replacing the package asks for approval again and removes `config.json`.
+- Disabling the extension sets the browser provider back to the built-in browser.
+
+**Every request must answer within OpenChamber's timeout,** which is 20 seconds, and less for the picture's requests. On a timeout OpenChamber marks the service failed and starts a new one, which closes every browser. A page with an open dialog runs no script and takes no new size, so a request that waits on it must return or fail first.
 
 ## Releases
 
