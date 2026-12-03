@@ -334,10 +334,16 @@ export const createBrowserRuntime = ({
     actionDialogs?.push({ type, message, answer: accept ? 'accepted' : 'dismissed' });
     void answerDialog(current, accept).catch(() => {});
   };
+  const dialogListeners = new Set();
   const openDialog = (current, { type, message, defaultPrompt }) => {
     current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
     if (type === 'beforeunload') void answerDialog(current, true).catch(() => {});
     else if (runtime.agentActive) answerForAgent(current);
+    else for (const listener of dialogListeners) listener();
+  };
+  runtime.onDialog = (listener) => {
+    dialogListeners.add(listener);
+    return () => dialogListeners.delete(listener);
   };
 
   const handleEvent = (event) => {
@@ -375,7 +381,11 @@ export const createBrowserRuntime = ({
     }
     if (event.method === 'Page.screencastFrame') scheduleNavigationRefresh(current);
     if (event.method === 'Page.javascriptDialogOpening') openDialog(current, event.params);
-    if (event.method === 'Page.javascriptDialogClosed') current.dialog = null;
+    if (event.method === 'Page.javascriptDialogClosed') {
+      current.dialog = null;
+      if (current.viewportStale) void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {});
+      current.viewportStale = false;
+    }
     if (event.method === 'Runtime.bindingCalled' && event.params.name === MENU_BINDING) {
       contextMenu.handleBinding(current.sessionId, event.params);
     }
@@ -532,8 +542,14 @@ export const createBrowserRuntime = ({
     // Starting the browser can change the pixel ratio, so the size comes after.
     const page = await runtime.ensurePage();
     const viewport = effectiveViewport();
-    await applyViewport(page.cdp, page.sessionId, viewport);
-    await Promise.allSettled([...tabs.values()]
+    // A page stopped by a dialog takes no new size until it is answered, and
+    // the dock grows for the dialog, so its tab takes the size once it closes.
+    const ready = [...tabs.values()].filter((current) => {
+      current.viewportStale = current.dialog !== null;
+      return !current.viewportStale;
+    });
+    if (ready.some((current) => current.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
+    await Promise.allSettled(ready
       .filter((current) => current.sessionId !== page.sessionId)
       .map((current) => applyViewport(cdp, current.sessionId, viewport)));
   };
@@ -565,6 +581,10 @@ export const createBrowserRuntime = ({
     scale = next;
     const viewport = effectiveViewport();
     await Promise.allSettled([...tabs.values()].map(async (current) => {
+      if (current.dialog) {
+        current.viewportStale = true;
+        return;
+      }
       // A live ratio change leaves a mobile page without a viewport tag at a
       // fraction of its 980px fallback width until the emulation starts over.
       if (viewport.mobile) await cdp.sendSession(current.sessionId, 'Emulation.clearDeviceMetricsOverride');

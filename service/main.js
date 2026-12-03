@@ -4300,7 +4300,8 @@ var MESSAGES = Object.freeze({
   REQUEST_GONE: "This captured request is no longer available",
   REQUEST_FAILED: "Could not read the captured request",
   CAPTURE_FAILED: "Could not start the browser inspector",
-  AGENT_ACTIVE: "The agent is using the browser; run JavaScript once its action finishes"
+  AGENT_ACTIVE: "The agent is using the browser; run JavaScript once its action finishes",
+  DIALOG_OPEN: "The page is waiting for an answer to its dialog; answer it in the panel first"
 });
 var InspectorError = class extends Error {
   constructor(code) {
@@ -4875,6 +4876,10 @@ var createBrowserManager = ({
       throw new Error("The browser view changed before the dock command ran");
     }
   };
+  const requireNoDialog = (entry, error = new Error("The page is waiting for an answer to its dialog; answer it in the panel first")) => {
+    if (entry.runtime.dialog) throw error;
+    return entry;
+  };
   const dockCommand = (name, parameters, expectedGeneration, access) => enqueue(async () => {
     requireDockAccess(access);
     requireGeneration(expectedGeneration);
@@ -5025,8 +5030,6 @@ var createBrowserManager = ({
         await entry.runtime.configureViewport({ mode, source: "viewer", width, height, mobile });
       });
     },
-    // Out of the queue: the viewer's input that opened the dialog waits in it
-    // until the dialog is answered.
     answerDialog(accept, promptText, expectedGeneration, access) {
       requireDockAccess(access);
       requireGeneration(expectedGeneration);
@@ -5052,7 +5055,7 @@ var createBrowserManager = ({
       return enqueue(async () => {
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
-        const entry = requireSelected();
+        const entry = requireNoDialog(requireSelected());
         touch(entry);
         const previous = entry.runtime.nativeSelectCompatibility === true;
         await entry.runtime.setNativeSelectCompatibility(enabled);
@@ -5167,7 +5170,7 @@ var createBrowserManager = ({
     // operation queue so polling never waits behind an agent action; a new
     // selection answers CAPTURE_GONE and the page starts a fresh capture.
     inspectorStart() {
-      return requireInspectable().runtime.inspectorStart();
+      return requireNoDialog(requireInspectable(), new InspectorError("DIALOG_OPEN")).runtime.inspectorStart();
     },
     inspectorEvents(captureId, after) {
       return requireInspectable().runtime.inspector.events(captureId, after);
@@ -5179,7 +5182,7 @@ var createBrowserManager = ({
       selected()?.runtime.inspector.stop(captureId);
     },
     inspectorEvaluate(captureId, expression) {
-      const entry = requireInspectable();
+      const entry = requireNoDialog(requireInspectable(), new InspectorError("DIALOG_OPEN"));
       if (controller === "agent") throw new InspectorError("AGENT_ACTIVE");
       return entry.runtime.inspector.evaluate(captureId, expression);
     },
@@ -5187,7 +5190,10 @@ var createBrowserManager = ({
       return requireInspectable().runtime.inspector.request(captureId, entryId, includeBody);
     },
     surfaceClipboard() {
-      return enqueue(() => requireSelected().runtime.surfaceClipboard());
+      return enqueue(() => {
+        const { runtime } = requireSelected();
+        return runtime.dialog ? null : runtime.surfaceClipboard();
+      });
     },
     close() {
       if (closed2) return operationQueue;
@@ -7399,6 +7405,15 @@ var modifiersMask = (modifiers) => (modifiers.alt ? 1 : 0) | (modifiers.ctrl ? 2
 var mouseButton = (button) => BUTTON_NAMES[button] ?? "none";
 var heldButton = (buttons) => buttons & 1 ? "left" : buttons & 2 ? "right" : buttons & 4 ? "middle" : "none";
 var baseCharacter = (key, code) => code === `Key${key.toUpperCase()}` || code === `Digit${key}`;
+var untilDialog = (runtime, dispatched) => new Promise((resolve, reject2) => {
+  const stop = runtime.onDialog(() => {
+    stop();
+    dispatched.catch(() => {
+    });
+    resolve();
+  });
+  dispatched.then(resolve, reject2).finally(stop);
+});
 var dispatchInput = async (page, event, scale, clickCount) => {
   if (event.type === "text") {
     await page.cdp.sendSession(page.sessionId, "Input.insertText", { text: event.text });
@@ -7616,9 +7631,10 @@ var createSurface = (runtime) => {
             continue;
           }
         }
+        if (runtime.dialog) return;
         if (secondary && event.action === "down") await menu.observe(current).catch(() => {
         });
-        await dispatchInput(current, event, runtime.scale, clickCount(event));
+        await untilDialog(runtime, dispatchInput(current, event, runtime.scale, clickCount(event)));
         if (secondary && event.action === "up") await menu.settle(current, theme).catch(() => {
         });
       }
@@ -7948,11 +7964,17 @@ var createBrowserRuntime = ({
     void answerDialog(current, accept).catch(() => {
     });
   };
+  const dialogListeners = /* @__PURE__ */ new Set();
   const openDialog = (current, { type, message, defaultPrompt }) => {
     current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
     if (type === "beforeunload") void answerDialog(current, true).catch(() => {
     });
     else if (runtime.agentActive) answerForAgent(current);
+    else for (const listener of dialogListeners) listener();
+  };
+  runtime.onDialog = (listener) => {
+    dialogListeners.add(listener);
+    return () => dialogListeners.delete(listener);
   };
   const handleEvent = (event) => {
     if (!event.sessionId) {
@@ -7988,7 +8010,12 @@ var createBrowserRuntime = ({
     }
     if (event.method === "Page.screencastFrame") scheduleNavigationRefresh(current);
     if (event.method === "Page.javascriptDialogOpening") openDialog(current, event.params);
-    if (event.method === "Page.javascriptDialogClosed") current.dialog = null;
+    if (event.method === "Page.javascriptDialogClosed") {
+      current.dialog = null;
+      if (current.viewportStale) void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {
+      });
+      current.viewportStale = false;
+    }
     if (event.method === "Runtime.bindingCalled" && event.params.name === MENU_BINDING) {
       contextMenu.handleBinding(current.sessionId, event.params);
     }
@@ -8120,8 +8147,12 @@ var createBrowserRuntime = ({
   const applyViewportToTabs = async () => {
     const page = await runtime.ensurePage();
     const viewport = effectiveViewport();
-    await applyViewport(page.cdp, page.sessionId, viewport);
-    await Promise.allSettled([...tabs.values()].filter((current) => current.sessionId !== page.sessionId).map((current) => applyViewport(cdp, current.sessionId, viewport)));
+    const ready = [...tabs.values()].filter((current) => {
+      current.viewportStale = current.dialog !== null;
+      return !current.viewportStale;
+    });
+    if (ready.some((current) => current.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
+    await Promise.allSettled(ready.filter((current) => current.sessionId !== page.sessionId).map((current) => applyViewport(cdp, current.sessionId, viewport)));
   };
   const applyScale = async () => {
     if (requestedScale === scale || primaryScreen === false || !cdp) return;
@@ -8144,6 +8175,10 @@ var createBrowserRuntime = ({
     scale = next;
     const viewport = effectiveViewport();
     await Promise.allSettled([...tabs.values()].map(async (current) => {
+      if (current.dialog) {
+        current.viewportStale = true;
+        return;
+      }
       if (viewport.mobile) await cdp.sendSession(current.sessionId, "Emulation.clearDeviceMetricsOverride");
       await applyViewport(cdp, current.sessionId, viewport);
     }));
@@ -8785,13 +8820,14 @@ var readViewportRequest = (value) => {
 };
 var dockErrorStatus = (error) => {
   const message = errorMessage(error);
-  if (/surface is idle|browser view changed/i.test(message)) return 409;
+  if (/surface is idle|browser view changed|answer to its dialog/i.test(message)) return 409;
   if (/no browser scope|no longer exists|no longer open/i.test(message)) return 404;
   return 400;
 };
 var INSPECTOR_STATUS = Object.freeze({
   UNAVAILABLE: 409,
   AGENT_ACTIVE: 409,
+  DIALOG_OPEN: 409,
   INVALID_REQUEST: 400,
   CAPTURE_GONE: 410,
   REQUEST_GONE: 410,

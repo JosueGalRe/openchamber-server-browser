@@ -540,6 +540,30 @@ test('converts the viewer panel with its pixel ratio and sizes a first scope cre
   await assert.rejects(manager.setViewport({ mode: 'auto', mobile: false }, manager.state().generation + 1), /view changed/i);
 });
 
+test('refuses dock requests the page cannot answer while its dialog waits, instead of outliving the host timeout', async () => {
+  // Given a visible page stopped by a confirm.
+  const { factory, runtimes } = createRuntimeFactory();
+  const manager = createBrowserManager({ createRuntime: factory });
+  await manager.perform('browser.snapshot', {}, undefined, context('/repo', 'ses_one'));
+  const runtime = runtimes.get('ses_one');
+  runtime.inspectorStart = async () => ({ captureId: 'c1' });
+  runtime.dialog = { type: 'confirm', message: 'Delete?', defaultPrompt: '' };
+  const generation = manager.state().generation;
+
+  // Then requests that run script in the page fail at once, and copying copies nothing.
+  await assert.rejects(manager.setNativeSelectCompatibility(true, generation), /answer to its dialog/);
+  assert.throws(() => manager.inspectorStart(), (error) => error.code === 'DIALOG_OPEN');
+  assert.throws(() => manager.inspectorEvaluate('c1', '1'), (error) => error.code === 'DIALOG_OPEN');
+  assert.equal(await manager.surfaceClipboard(), null);
+  assert.equal(runtime.calls.some(([kind]) => kind === 'select-compatibility'), false);
+  assert.deepEqual(manager.state().scopes[0].dialog, runtime.dialog);
+
+  // When it is answered, they run again.
+  runtime.dialog = null;
+  await manager.setNativeSelectCompatibility(true, generation);
+  assert.equal(await manager.surfaceClipboard(), 'ses_one');
+});
+
 test('works out a panel measured before the dock reported its pixel ratio once the ratio arrives', async () => {
   // Given a visible scope whose panel the host measured before the dock reported a 2x ratio.
   const { factory, runtimes } = createRuntimeFactory();

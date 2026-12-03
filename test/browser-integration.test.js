@@ -320,26 +320,38 @@ test('answers page dialogs for the agent and leaves the viewer\'s for the dock',
   assert.equal(await output(), 'false');
 
   // The viewer's prompt waits for the dock, and its answer reaches the page.
+  await runtime.configureViewport({ mode: 'auto', source: 'viewer', mobile: false });
+  await runtime.surfaceResize({ width: 800, height: 600, scale: 1 });
   await runtime.surfaceFrame({ after: 0, wait: 10_000 });
   const page = await runtime.ensurePage();
+  const innerWidth = async () => (await page.cdp.sendSession(page.sessionId, 'Runtime.evaluate', { expression: 'innerWidth', returnByValue: true })).result.value;
   const point = await page.cdp.sendSession(page.sessionId, 'Runtime.evaluate', {
     expression: 'JSON.stringify(document.querySelector("#name").getBoundingClientRect())', returnByValue: true,
   });
   const box = JSON.parse(point.result.value);
   const press = (action, buttons) => ({ type: 'pointer', action, x: (box.left + 5) * runtime.scale, y: (box.top + 5) * runtime.scale, button: 0, buttons, modifiers });
-  const input = runtime.surfaceInput([press('down', 1), press('up', 0)]);
-  await waitFor(() => runtime.dialog !== null);
+  // The input returns once the dialog opens, since OpenChamber restarts a
+  // service whose request outlives its timeout, and input it sends while the
+  // dialog waits is dropped.
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
   assert.deepEqual(runtime.dialog, { type: 'prompt', message: 'Your name?', defaultPrompt: 'Ada' });
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
+  // The dock grows for the dialog and the panel shrinks; the page takes the
+  // size once it is answered.
+  const resized = await Promise.race([
+    runtime.surfaceResize({ width: 700, height: 500, scale: 1 }).then(() => 'resized'),
+    new Promise((resolve) => setTimeout(resolve, 3_000, 'stalled')),
+  ]);
+  assert.equal(resized, 'resized');
   await runtime.answerDialog(true, 'Grace');
-  await input;
   assert.equal(runtime.dialog, null);
   assert.equal(await output(), 'Grace');
+  await waitFor(async () => await innerWidth() === 700);
 
   // One left open is answered for the agent before its next action.
-  const reopened = runtime.surfaceInput([press('down', 1), press('up', 0)]);
-  await waitFor(() => runtime.dialog !== null);
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
+  assert.notEqual(runtime.dialog, null);
   const next = await runtime.perform('browser.snapshot', {});
-  await reopened;
   assert.deepEqual(next.dialogs, [{ type: 'prompt', message: 'Your name?', answer: 'dismissed' }]);
   assert.equal(await output(), 'null');
 });

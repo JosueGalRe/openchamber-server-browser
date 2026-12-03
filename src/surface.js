@@ -36,6 +36,17 @@ const heldButton = (buttons) => (buttons & 1 ? 'left' : buttons & 2 ? 'right' : 
 const baseCharacter = (key, code) => code === `Key${key.toUpperCase()}` || code === `Digit${key}`;
 
 // scale: frame pixels per CSS pixel; the host sends positions in frame pixels.
+// Settles when the input is handled or when it opens a dialog, which holds it
+// until someone answers.
+const untilDialog = (runtime, dispatched) => new Promise((resolve, reject) => {
+  const stop = runtime.onDialog(() => {
+    stop();
+    dispatched.catch(() => {});
+    resolve();
+  });
+  dispatched.then(resolve, reject).finally(stop);
+});
+
 const dispatchInput = async (page, event, scale, clickCount) => {
   if (event.type === 'text') {
     await page.cdp.sendSession(page.sessionId, 'Input.insertText', { text: event.text });
@@ -276,8 +287,12 @@ export const createSurface = (runtime) => {
             continue;
           }
         }
+        // Input waits on an open dialog, and OpenChamber restarts a service
+        // whose request outlives its timeout, so input stops at a dialog and
+        // the dock answers it.
+        if (runtime.dialog) return;
         if (secondary && event.action === 'down') await menu.observe(current).catch(() => {});
-        await dispatchInput(current, event, runtime.scale, clickCount(event));
+        await untilDialog(runtime, dispatchInput(current, event, runtime.scale, clickCount(event)));
         if (secondary && event.action === 'up') await menu.settle(current, theme).catch(() => {});
       }
     },

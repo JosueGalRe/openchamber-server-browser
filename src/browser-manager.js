@@ -209,6 +209,13 @@ export const createBrowserManager = ({
     }
   };
 
+  // The page runs no script while its dialog is open, so a request that needs
+  // it would outlive OpenChamber's request timeout, which restarts the service.
+  const requireNoDialog = (entry, error = new Error('The page is waiting for an answer to its dialog; answer it in the panel first')) => {
+    if (entry.runtime.dialog) throw error;
+    return entry;
+  };
+
   const dockCommand = (name, parameters, expectedGeneration, access) => enqueue(async () => {
     requireDockAccess(access);
     requireGeneration(expectedGeneration);
@@ -360,8 +367,6 @@ export const createBrowserManager = ({
         await entry.runtime.configureViewport({ mode, source: 'viewer', width, height, mobile });
       });
     },
-    // Out of the queue: the viewer's input that opened the dialog waits in it
-    // until the dialog is answered.
     answerDialog(accept, promptText, expectedGeneration, access) {
       requireDockAccess(access);
       requireGeneration(expectedGeneration);
@@ -387,7 +392,7 @@ export const createBrowserManager = ({
       return enqueue(async () => {
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
-        const entry = requireSelected();
+        const entry = requireNoDialog(requireSelected());
         touch(entry);
         const previous = entry.runtime.nativeSelectCompatibility === true;
         await entry.runtime.setNativeSelectCompatibility(enabled);
@@ -505,7 +510,7 @@ export const createBrowserManager = ({
     // operation queue so polling never waits behind an agent action; a new
     // selection answers CAPTURE_GONE and the page starts a fresh capture.
     inspectorStart() {
-      return requireInspectable().runtime.inspectorStart();
+      return requireNoDialog(requireInspectable(), new InspectorError('DIALOG_OPEN')).runtime.inspectorStart();
     },
     inspectorEvents(captureId, after) {
       return requireInspectable().runtime.inspector.events(captureId, after);
@@ -517,7 +522,7 @@ export const createBrowserManager = ({
       selected()?.runtime.inspector.stop(captureId);
     },
     inspectorEvaluate(captureId, expression) {
-      const entry = requireInspectable();
+      const entry = requireNoDialog(requireInspectable(), new InspectorError('DIALOG_OPEN'));
       if (controller === 'agent') throw new InspectorError('AGENT_ACTIVE');
       return entry.runtime.inspector.evaluate(captureId, expression);
     },
@@ -525,7 +530,11 @@ export const createBrowserManager = ({
       return requireInspectable().runtime.inspector.request(captureId, entryId, includeBody);
     },
     surfaceClipboard() {
-      return enqueue(() => requireSelected().runtime.surfaceClipboard());
+      // Nothing to copy while a dialog stops the page; the viewer's clipboard stays.
+      return enqueue(() => {
+        const { runtime } = requireSelected();
+        return runtime.dialog ? null : runtime.surfaceClipboard();
+      });
     },
     close() {
       if (closed) return operationQueue;

@@ -132,7 +132,7 @@ const readViewportRequest = (value) => {
 
 const dockErrorStatus = (error) => {
   const message = errorMessage(error);
-  if (/surface is idle|browser view changed/i.test(message)) return 409;
+  if (/surface is idle|browser view changed|answer to its dialog/i.test(message)) return 409;
   if (/no browser scope|no longer exists|no longer open/i.test(message)) return 404;
   return 400;
 };
@@ -140,6 +140,7 @@ const dockErrorStatus = (error) => {
 const INSPECTOR_STATUS = Object.freeze({
   UNAVAILABLE: 409,
   AGENT_ACTIVE: 409,
+  DIALOG_OPEN: 409,
   INVALID_REQUEST: 400,
   CAPTURE_GONE: 410,
   REQUEST_GONE: 410,
