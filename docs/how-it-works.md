@@ -127,6 +127,14 @@ How it behaves:
 - **Lifetimes.** Reading the section never keeps a browser alive: browsers still close after five minutes unused. A read does start the service process when it is not running, without starting Chrome, and that process stays up while Work Status is on screen.
 - **Older hosts.** OpenChamber 2.0.1 to 2.5.1 cannot draw the section and show a one-line note in its place.
 
+## Sidebar marks
+
+From OpenChamber 2.7.1, every chat with a server browser shows a computer icon on its row in the sidebar, "A browser is open for this chat". Clicking it opens that chat and the panel, which brings its browser into view.
+
+- **Lifetime.** The service sets the mark when the chat's browser starts and clears it when the browser closes, expires, or crashes. OpenChamber drops every mark when the service stops, and the browsers stop with it.
+- **Approval.** Marks are a capability of their own, "Show marks in the sidebar". OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds marks, approve it in Settings → Extensions before the agent can use the browser.
+- **Where.** VS Code and the phone show no marks. OpenChamber 2.0.1 to 2.7.0 ignore the manifest key. Before 2.7.0 the service has no way to call back; 2.7.0 refuses its first call and the service stops asking.
+
 ## Native select menus
 
 Chrome draws a native `<select>` popup outside the page, where the panel cannot show it. After handing control back, the last toolbar button, "Show native select menus in the shared browser", applies Chromium's `appearance: base-select` for the selected scope, so single-choice selects open inside the page.

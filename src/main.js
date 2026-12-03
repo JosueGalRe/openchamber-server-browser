@@ -1,10 +1,12 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, createServiceHost } from '@openchamber/sdk';
 import { createBrowserManager } from './browser-manager.js';
 import { createBrowserRuntime } from './browser-runtime.js';
 import { loadConfig } from './config.js';
 import { createDevServerScanner } from './dev-servers.js';
 import { createService } from './service.js';
+import { createSessionMarks } from './session-marks.js';
 
 const readPort = (value) => {
   const port = Number(value);
@@ -28,8 +30,11 @@ export const startService = async ({
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
   // One scanner serves every scope; it caches the listener table briefly.
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
+  // Hosts before 2.7.0 start services without a way to call back.
+  const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
   const browserRuntime = runtime ?? createBrowserManager({
     createRuntime: () => createBrowserRuntime({ ...config, devServers }),
+    ...(marks ? { onSessionsChanged: marks.sync } : {}),
   });
   const service = createService({
     runtime: browserRuntime,

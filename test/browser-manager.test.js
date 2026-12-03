@@ -668,6 +668,24 @@ test('closes one chat\'s browser from Work Status without waiting behind its act
   await assert.rejects(manager.closeScope(JSON.stringify(['/repo', 'ses_one'])), /already closed/);
 });
 
+test('reports the chats that have a browser when one opens, closes, or crashes', async () => {
+  // Given a manager that reports its chats.
+  const reports = [];
+  const { factory, runtimes } = createRuntimeFactory();
+  const manager = createBrowserManager({ createRuntime: factory, onSessionsChanged: (sessionIds) => reports.push(sessionIds) });
+
+  // When two chats open browsers, the first is closed from Work Status, and the second's Chrome dies.
+  await manager.perform('browser.snapshot', {}, undefined, context('/repo', 'ses_one'));
+  await manager.perform('browser.snapshot', {}, undefined, context('/repo', 'ses_two'));
+  await manager.perform('browser.snapshot', {}, undefined, context('/repo', 'ses_two'));
+  await manager.closeScope(JSON.stringify(['/repo', 'ses_one']));
+  runtimes.get('ses_two').die();
+  await manager.close();
+
+  // Then every change was reported, and repeated actions in an open chat were not.
+  assert.deepEqual(reports, [['ses_one'], ['ses_one', 'ses_two'], ['ses_two'], []]);
+});
+
 test('brings the browser used last forward when the visible one closes, crashes, or expires', async () => {
   // Given three scopes used in turn, the first one visible at the panel's size.
   let clock = 0;

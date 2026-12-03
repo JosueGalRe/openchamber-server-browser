@@ -3643,6 +3643,350 @@ var require_websocket_server = __commonJS({
 import path3 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
+// node_modules/@openchamber/sdk/dist/scrollbar-style.js
+var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
+var GUEST_SCROLLBAR_CSS = `
+:root {
+  /* Quiet at rest like the app's own thumbs; hover gives a clear grab target. */
+  --oc-scrollbar-thumb: color-mix(in srgb, var(--oc-muted, currentColor) 18%, transparent);
+  --oc-scrollbar-thumb-hover: color-mix(in srgb, var(--oc-muted, currentColor) 36%, transparent);
+  scrollbar-gutter: stable;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+:hover, [${GUEST_SCROLLING_ATTRIBUTE}] {
+  scrollbar-color: var(--oc-scrollbar-thumb) transparent;
+}
+/* Chromium's standard scrollbar properties otherwise override its pseudo-elements. */
+@supports selector(::-webkit-scrollbar) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 999px;
+    min-width: 24px;
+    min-height: 24px;
+  }
+  :hover::-webkit-scrollbar-thumb, [${GUEST_SCROLLING_ATTRIBUTE}]::-webkit-scrollbar-thumb { background: var(--oc-scrollbar-thumb); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--oc-scrollbar-thumb-hover); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+}
+@media (forced-colors: active) {
+  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-color: auto; }
+  ::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { background: CanvasText; }
+}
+`;
+function installGuestScrollbarActivity(doc) {
+  const root = doc.documentElement;
+  if (root.hasAttribute("data-oc-scrollbar-activity"))
+    return;
+  root.setAttribute("data-oc-scrollbar-activity", "");
+  const timers = /* @__PURE__ */ new WeakMap();
+  doc.addEventListener("scroll", (event) => {
+    const target = event.target === doc ? root : event.target;
+    if (!(target instanceof Element))
+      return;
+    if (!target.hasAttribute("data-oc-scrolling"))
+      target.setAttribute("data-oc-scrolling", "");
+    const pending = timers.get(target);
+    if (pending !== void 0)
+      clearTimeout(pending);
+    timers.set(target, setTimeout(() => {
+      timers.delete(target);
+      target.removeAttribute("data-oc-scrolling");
+    }, 1e3));
+  }, { capture: true, passive: true });
+}
+var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
+
+// node_modules/@openchamber/sdk/dist/manifest.js
+var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
+var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
+var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
+
+// node_modules/@openchamber/sdk/dist/session-events.js
+var GUEST_SESSION_EVENT_TYPES = [
+  "turn-finished",
+  "turn-failed",
+  "permission-asked",
+  "question-asked",
+  "turn-started",
+  "session-created",
+  "session-archived",
+  "session-deleted"
+];
+var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
+var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
+
+// node_modules/@openchamber/sdk/dist/service-host.js
+var SERVICE_HOST_PATH = "/service/call";
+var OPENCHAMBER_HOST_CALLBACK_URL_ENV = "OPENCHAMBER_HOST_CALLBACK_URL";
+var SERVICE_HOST_TIMEOUT_MS = 3e4;
+var SERVICE_SCHEDULE_IDLE_MS = 10 * 6e4;
+var MENTIONS_IDLE_MS = 10 * 6e4;
+var ServiceHostError = class extends Error {
+  code;
+  status;
+  constructor(message, code, status) {
+    super(message);
+    this.name = "ServiceHostError";
+    this.code = code;
+    this.status = status;
+  }
+};
+var createServiceHost = ({ env }) => {
+  const call2 = async (method, input) => {
+    const base = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV];
+    const token = env.OPENCHAMBER_SERVICE_TOKEN;
+    if (!base || !token)
+      throw new ServiceHostError("This service was not started by OpenChamber.", "HOST_UNAVAILABLE", 0);
+    let response;
+    try {
+      response = await fetch(`${base.replace(/\/+$/, "")}${SERVICE_HOST_PATH}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ method, input }),
+        signal: AbortSignal.timeout(SERVICE_HOST_TIMEOUT_MS)
+      });
+    } catch {
+      throw new ServiceHostError("OpenChamber did not answer.", "HOST_UNAVAILABLE", 0);
+    }
+    const body = await response.json().catch(() => null);
+    if (response.ok && body?.result !== void 0)
+      return body.result;
+    throw new ServiceHostError(body?.error?.message ?? `OpenChamber answered HTTP ${response.status}.`, body?.error?.code ?? "HOST_UNAVAILABLE", response.status);
+  };
+  return {
+    sessions: {
+      start: (input) => call2("sessions.start", input),
+      send: (sessionId, prompt) => call2("sessions.send", { sessionId, prompt }),
+      retry: (sessionId) => call2("sessions.retry", { sessionId }),
+      status: (sessionId) => call2("sessions.status", { sessionId }),
+      lastReply: (sessionId) => call2("sessions.lastReply", { sessionId }),
+      stop: (sessionId) => call2("sessions.stop", { sessionId }),
+      answerPermission: (sessionId, requestId, answer) => call2("sessions.answerPermission", { sessionId, requestId, ...answer }),
+      answerForm: (sessionId, formId, values, message) => call2("sessions.answerForm", { sessionId, formId, values, ...message === void 0 ? {} : { message } })
+    },
+    setInstructions: (directory, text2) => call2("instructions.set", { directory, text: text2 }),
+    emit: (topic, data) => call2("panels.emit", { topic, data }),
+    readSettings: () => call2("settings.read", {}).then(({ settings }) => settings),
+    needsConfiguration: (message) => call2("status.set", { needsConfiguration: message }),
+    setMark: (target, mark) => call2("marks.set", { target, mark })
+  };
+};
+
+// node_modules/@openchamber/sdk/dist/contract.js
+var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
+var GUEST_CLIPBOARD_TEXT_MAX = 32e3;
+var GUEST_GENERATE_LATE_KEEP_MS = 60 * 6e4;
+var HOST_REQUEST_ERROR_CODES = [
+  "HOST_UNAVAILABLE",
+  "HOST_TIMEOUT",
+  "HOST_REJECTED",
+  "DISCONNECTED",
+  "DISABLED",
+  "BAD_PATH",
+  "NO_INTEGRATION",
+  "NO_SERVICE",
+  "SERVICE_FAILED",
+  "REQUEST_FAILED",
+  "RESPONSE_TOO_LARGE",
+  "NO_SESSION",
+  "SESSION_BUSY",
+  "NOT_GRANTED",
+  "NO_DIRECTORY",
+  "NOT_FOUND",
+  "FILE_TOO_LARGE",
+  "DENIED",
+  "NO_MODEL",
+  "MODEL_FAILED",
+  "UNSUPPORTED"
+];
+var SERVICE_STATUS_VALUES = ["stopped", "starting", "ready", "failed"];
+var hostRequestErrorCodeSet = new Set(HOST_REQUEST_ERROR_CODES);
+var serviceStatusSet = new Set(SERVICE_STATUS_VALUES);
+var fileStatKindSet = new Set(GUEST_FILE_STAT_KINDS);
+
+// node_modules/@openchamber/sdk/dist/service-providers.js
+var BROWSER_PROVIDER_PATH = "/browser-control";
+var BROWSER_CONTROL_ACTIONS = [
+  "browser.open",
+  "browser.snapshot",
+  "browser.click",
+  "browser.type",
+  "browser.select",
+  "browser.scroll",
+  "browser.back",
+  "browser.forward",
+  "browser.inspect",
+  "browser.capture",
+  "browser.resize",
+  "browser.close"
+];
+var BROWSER_PROVIDER_OPEN_TIMEOUT_MS = 45e3;
+var BROWSER_PROVIDER_ACTION_TIMEOUT_MS = 2e4;
+var BROWSER_PROVIDER_IDLE_MS = 10 * 6e4;
+var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
+var isBrowserControlAction = (value) => CONTROL_ACTIONS.has(value);
+var readContext = (wire) => {
+  const directory = wire?.directory;
+  const sessionId = wire?.sessionId;
+  return {
+    directory: String(directory) === directory && directory.length > 0 ? directory : null,
+    sessionId: String(sessionId) === sessionId && sessionId.length > 0 ? sessionId : null
+  };
+};
+var readBrowserProviderRequest = (body) => {
+  let wire;
+  try {
+    const parsed = JSON.parse(body);
+    if (Object(parsed) !== parsed || parsed === null)
+      return null;
+    wire = parsed;
+  } catch {
+    return null;
+  }
+  const { requestId, action, parameters, context } = wire;
+  if (String(requestId) !== requestId || requestId.length === 0)
+    return null;
+  if (String(action) !== action || !isBrowserControlAction(action))
+    return null;
+  if (Object(parameters) !== parameters)
+    return null;
+  return { requestId, action, parameters, context: readContext(context) };
+};
+var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 6e4;
+var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 6e4;
+var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
+var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
+
+// node_modules/@openchamber/sdk/dist/service-surface.js
+var SURFACE_FRAME_PATH = "/surface/frame";
+var SURFACE_INPUT_PATH = "/surface/input";
+var SURFACE_CONTROL_PATH = "/surface/control";
+var SURFACE_RESIZE_PATH = "/surface/resize";
+var SURFACE_CLIPBOARD_PATH = "/surface/clipboard";
+var SURFACE_SEQ_HEADER = "x-surface-seq";
+var SURFACE_WIDTH_HEADER = "x-surface-width";
+var SURFACE_HEIGHT_HEADER = "x-surface-height";
+var SURFACE_TITLE_HEADER = "x-surface-title";
+var SURFACE_AGENT_ACTIVE_HEADER = "x-surface-agent-active";
+var SURFACE_VIEWER_HEADER = "x-surface-viewer";
+var SURFACE_FRAME_SEQ_HEADER = "x-surface-frame-seq";
+var SURFACE_VIEWER_CONTROLS_HEADER = "x-surface-viewer-controls";
+var SURFACE_FRAME_WAIT_MS = 25e3;
+var SURFACE_FRAME_MAX_BYTES = 8e6;
+var SURFACE_INPUT_BATCH_MAX = 256;
+var SURFACE_TEXT_MAX = 64e3;
+var SURFACE_TITLE_MAX = 200;
+var SURFACE_DIMENSION_MAX = 16384;
+var SURFACE_CONTROLLERS = ["none", "agent", "user"];
+var isFiniteNumber = (value) => Number(value) === value && Number.isFinite(value);
+var isBool = (value) => value === true || value === false;
+var isText = (value) => String(value) === value;
+var readModifiers = (value) => {
+  if (Object(value) !== value || value === null)
+    return null;
+  const wire = value;
+  if (!isBool(wire.alt) || !isBool(wire.ctrl) || !isBool(wire.meta) || !isBool(wire.shift))
+    return null;
+  return { alt: wire.alt, ctrl: wire.ctrl, meta: wire.meta, shift: wire.shift };
+};
+var readEvent = (value) => {
+  if (value.type === "text") {
+    if (!isText(value.text) || value.text.length > SURFACE_TEXT_MAX)
+      return null;
+    return { type: "text", text: value.text };
+  }
+  const modifiers = readModifiers(value.modifiers);
+  if (!modifiers)
+    return null;
+  if (value.type === "pointer") {
+    if (value.action !== "down" && value.action !== "up" && value.action !== "move")
+      return null;
+    if (!isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.button) || !isFiniteNumber(value.buttons))
+      return null;
+    return { type: "pointer", action: value.action, x: value.x, y: value.y, button: value.button, buttons: value.buttons, modifiers };
+  }
+  if (value.type === "wheel") {
+    if (!isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.deltaX) || !isFiniteNumber(value.deltaY))
+      return null;
+    return { type: "wheel", x: value.x, y: value.y, deltaX: value.deltaX, deltaY: value.deltaY, modifiers };
+  }
+  if (value.type === "key") {
+    if (value.action !== "down" && value.action !== "up")
+      return null;
+    if (!isText(value.key) || !isText(value.code) || value.key.length > 64 || value.code.length > 64)
+      return null;
+    if (value.keyCode === void 0)
+      return { type: "key", action: value.action, key: value.key, code: value.code, modifiers };
+    if (!isFiniteNumber(value.keyCode) || !Number.isInteger(value.keyCode) || value.keyCode < 0 || value.keyCode > 255)
+      return null;
+    return { type: "key", action: value.action, key: value.key, code: value.code, keyCode: value.keyCode, modifiers };
+  }
+  return null;
+};
+var readSurfaceInputBatch = (body) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (Object(parsed) !== parsed || parsed === null || !Array.isArray(parsed.events))
+    return null;
+  if (parsed.events.length > SURFACE_INPUT_BATCH_MAX)
+    return null;
+  const events = [];
+  for (const item of parsed.events) {
+    if (Object(item) !== item || item === null)
+      return null;
+    const event = readEvent(item);
+    if (!event)
+      return null;
+    events.push(event);
+  }
+  return { events };
+};
+var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
+var readSurfaceControlNotice = (body) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (Object(parsed) !== parsed || parsed === null)
+    return null;
+  const { controller, viewer } = parsed;
+  if (!isText(controller) || !CONTROLLERS.has(controller))
+    return null;
+  const notice = { controller };
+  if (controller === "user" && isText(viewer) && viewer.length > 0)
+    notice.viewer = viewer;
+  return notice;
+};
+var readSurfaceResizeRequest = (body) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (Object(parsed) !== parsed || parsed === null)
+    return null;
+  const { width, height } = parsed;
+  if (!isFiniteNumber(width) || !isFiniteNumber(height))
+    return null;
+  if (width < 1 || height < 1 || width > SURFACE_DIMENSION_MAX || height > SURFACE_DIMENSION_MAX)
+    return null;
+  return { width: Math.round(width), height: Math.round(height) };
+};
+
 // src/inspector.js
 import crypto from "node:crypto";
 
@@ -4240,7 +4584,10 @@ var createBrowserManager = ({
   idleMs = DEFAULT_IDLE_MS,
   now = Date.now,
   setTimer = setTimeout,
-  clearTimer = clearTimeout
+  clearTimer = clearTimeout,
+  // Called with the chats that have a browser whenever one opens or closes.
+  onSessionsChanged = () => {
+  }
 }) => {
   if (typeof createRuntime !== "function") throw new Error("createBrowserManager requires a runtime factory");
   if (!Number.isInteger(maxScopes) || maxScopes < 1) throw new Error("maxScopes must be a positive integer");
@@ -4295,8 +4642,10 @@ var createBrowserManager = ({
     viewGeneration += 1;
     for (const waiter of selectionWaiters) finishSelectionWaiter(waiter);
   };
+  const reportSessions = () => onSessionsChanged(Array.from(scopes.values(), (entry) => entry.sessionId));
   const removeScope = (entry) => {
     scopes.delete(entry.id);
+    reportSessions();
     if (selectedScopeId === entry.id) {
       for (const pending of frameControllers) pending.abort();
       selectedScopeId = null;
@@ -4338,6 +4687,7 @@ var createBrowserManager = ({
       lastActivityAt: now()
     };
     scopes.set(id, entry);
+    reportSessions();
     if (notice && scopeId(notice) === id) notice = null;
     entry.runtime.onDead(() => enqueue(async () => {
       if (scopes.get(id) !== entry) return;
@@ -4700,297 +5050,6 @@ var createBrowserManager = ({
 
 // src/browser-runtime.js
 import crypto4 from "node:crypto";
-
-// node_modules/@openchamber/sdk/dist/scrollbar-style.js
-var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
-var GUEST_SCROLLBAR_CSS = `
-:root {
-  /* Quiet at rest like the app's own thumbs; hover gives a clear grab target. */
-  --oc-scrollbar-thumb: color-mix(in srgb, var(--oc-muted, currentColor) 18%, transparent);
-  --oc-scrollbar-thumb-hover: color-mix(in srgb, var(--oc-muted, currentColor) 36%, transparent);
-  scrollbar-gutter: stable;
-}
-* {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-:hover, [${GUEST_SCROLLING_ATTRIBUTE}] {
-  scrollbar-color: var(--oc-scrollbar-thumb) transparent;
-}
-/* Chromium's standard scrollbar properties otherwise override its pseudo-elements. */
-@supports selector(::-webkit-scrollbar) {
-  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-width: auto; scrollbar-color: auto; }
-  ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: transparent;
-    border-radius: 999px;
-    min-width: 24px;
-    min-height: 24px;
-  }
-  :hover::-webkit-scrollbar-thumb, [${GUEST_SCROLLING_ATTRIBUTE}]::-webkit-scrollbar-thumb { background: var(--oc-scrollbar-thumb); }
-  ::-webkit-scrollbar-thumb:hover { background: var(--oc-scrollbar-thumb-hover); }
-  ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-}
-@media (forced-colors: active) {
-  *, :hover, [${GUEST_SCROLLING_ATTRIBUTE}] { scrollbar-color: auto; }
-  ::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover { background: CanvasText; }
-}
-`;
-function installGuestScrollbarActivity(doc) {
-  const root = doc.documentElement;
-  if (root.hasAttribute("data-oc-scrollbar-activity"))
-    return;
-  root.setAttribute("data-oc-scrollbar-activity", "");
-  const timers = /* @__PURE__ */ new WeakMap();
-  doc.addEventListener("scroll", (event) => {
-    const target = event.target === doc ? root : event.target;
-    if (!(target instanceof Element))
-      return;
-    if (!target.hasAttribute("data-oc-scrolling"))
-      target.setAttribute("data-oc-scrolling", "");
-    const pending = timers.get(target);
-    if (pending !== void 0)
-      clearTimeout(pending);
-    timers.set(target, setTimeout(() => {
-      timers.delete(target);
-      target.removeAttribute("data-oc-scrolling");
-    }, 1e3));
-  }, { capture: true, passive: true });
-}
-var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
-
-// node_modules/@openchamber/sdk/dist/manifest.js
-var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
-var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
-var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
-
-// node_modules/@openchamber/sdk/dist/session-events.js
-var GUEST_SESSION_EVENT_TYPES = [
-  "turn-finished",
-  "turn-failed",
-  "permission-asked",
-  "question-asked",
-  "turn-started",
-  "session-created",
-  "session-archived",
-  "session-deleted"
-];
-var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
-var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
-
-// node_modules/@openchamber/sdk/dist/service-host.js
-var SERVICE_SCHEDULE_IDLE_MS = 10 * 6e4;
-var MENTIONS_IDLE_MS = 10 * 6e4;
-
-// node_modules/@openchamber/sdk/dist/contract.js
-var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
-var GUEST_CLIPBOARD_TEXT_MAX = 32e3;
-var GUEST_GENERATE_LATE_KEEP_MS = 60 * 6e4;
-var HOST_REQUEST_ERROR_CODES = [
-  "HOST_UNAVAILABLE",
-  "HOST_TIMEOUT",
-  "HOST_REJECTED",
-  "DISCONNECTED",
-  "DISABLED",
-  "BAD_PATH",
-  "NO_INTEGRATION",
-  "NO_SERVICE",
-  "SERVICE_FAILED",
-  "REQUEST_FAILED",
-  "RESPONSE_TOO_LARGE",
-  "NO_SESSION",
-  "SESSION_BUSY",
-  "NOT_GRANTED",
-  "NO_DIRECTORY",
-  "NOT_FOUND",
-  "FILE_TOO_LARGE",
-  "DENIED",
-  "NO_MODEL",
-  "MODEL_FAILED",
-  "UNSUPPORTED"
-];
-var SERVICE_STATUS_VALUES = ["stopped", "starting", "ready", "failed"];
-var hostRequestErrorCodeSet = new Set(HOST_REQUEST_ERROR_CODES);
-var serviceStatusSet = new Set(SERVICE_STATUS_VALUES);
-var fileStatKindSet = new Set(GUEST_FILE_STAT_KINDS);
-
-// node_modules/@openchamber/sdk/dist/service-providers.js
-var BROWSER_PROVIDER_PATH = "/browser-control";
-var BROWSER_CONTROL_ACTIONS = [
-  "browser.open",
-  "browser.snapshot",
-  "browser.click",
-  "browser.type",
-  "browser.select",
-  "browser.scroll",
-  "browser.back",
-  "browser.forward",
-  "browser.inspect",
-  "browser.capture",
-  "browser.resize",
-  "browser.close"
-];
-var BROWSER_PROVIDER_OPEN_TIMEOUT_MS = 45e3;
-var BROWSER_PROVIDER_ACTION_TIMEOUT_MS = 2e4;
-var BROWSER_PROVIDER_IDLE_MS = 10 * 6e4;
-var CONTROL_ACTIONS = new Set(BROWSER_CONTROL_ACTIONS);
-var isBrowserControlAction = (value) => CONTROL_ACTIONS.has(value);
-var readContext = (wire) => {
-  const directory = wire?.directory;
-  const sessionId = wire?.sessionId;
-  return {
-    directory: String(directory) === directory && directory.length > 0 ? directory : null,
-    sessionId: String(sessionId) === sessionId && sessionId.length > 0 ? sessionId : null
-  };
-};
-var readBrowserProviderRequest = (body) => {
-  let wire;
-  try {
-    const parsed = JSON.parse(body);
-    if (Object(parsed) !== parsed || parsed === null)
-      return null;
-    wire = parsed;
-  } catch {
-    return null;
-  }
-  const { requestId, action, parameters, context } = wire;
-  if (String(requestId) !== requestId || requestId.length === 0)
-    return null;
-  if (String(action) !== action || !isBrowserControlAction(action))
-    return null;
-  if (Object(parameters) !== parameters)
-    return null;
-  return { requestId, action, parameters, context: readContext(context) };
-};
-var SOURCE_CONTROL_PROVIDER_IDLE_MS = 10 * 6e4;
-var NOTIFICATIONS_PROVIDER_IDLE_MS = 10 * 6e4;
-var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
-var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
-
-// node_modules/@openchamber/sdk/dist/service-surface.js
-var SURFACE_FRAME_PATH = "/surface/frame";
-var SURFACE_INPUT_PATH = "/surface/input";
-var SURFACE_CONTROL_PATH = "/surface/control";
-var SURFACE_RESIZE_PATH = "/surface/resize";
-var SURFACE_CLIPBOARD_PATH = "/surface/clipboard";
-var SURFACE_SEQ_HEADER = "x-surface-seq";
-var SURFACE_WIDTH_HEADER = "x-surface-width";
-var SURFACE_HEIGHT_HEADER = "x-surface-height";
-var SURFACE_TITLE_HEADER = "x-surface-title";
-var SURFACE_AGENT_ACTIVE_HEADER = "x-surface-agent-active";
-var SURFACE_VIEWER_HEADER = "x-surface-viewer";
-var SURFACE_FRAME_SEQ_HEADER = "x-surface-frame-seq";
-var SURFACE_VIEWER_CONTROLS_HEADER = "x-surface-viewer-controls";
-var SURFACE_FRAME_WAIT_MS = 25e3;
-var SURFACE_FRAME_MAX_BYTES = 8e6;
-var SURFACE_INPUT_BATCH_MAX = 256;
-var SURFACE_TEXT_MAX = 64e3;
-var SURFACE_TITLE_MAX = 200;
-var SURFACE_DIMENSION_MAX = 16384;
-var SURFACE_CONTROLLERS = ["none", "agent", "user"];
-var isFiniteNumber = (value) => Number(value) === value && Number.isFinite(value);
-var isBool = (value) => value === true || value === false;
-var isText = (value) => String(value) === value;
-var readModifiers = (value) => {
-  if (Object(value) !== value || value === null)
-    return null;
-  const wire = value;
-  if (!isBool(wire.alt) || !isBool(wire.ctrl) || !isBool(wire.meta) || !isBool(wire.shift))
-    return null;
-  return { alt: wire.alt, ctrl: wire.ctrl, meta: wire.meta, shift: wire.shift };
-};
-var readEvent = (value) => {
-  if (value.type === "text") {
-    if (!isText(value.text) || value.text.length > SURFACE_TEXT_MAX)
-      return null;
-    return { type: "text", text: value.text };
-  }
-  const modifiers = readModifiers(value.modifiers);
-  if (!modifiers)
-    return null;
-  if (value.type === "pointer") {
-    if (value.action !== "down" && value.action !== "up" && value.action !== "move")
-      return null;
-    if (!isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.button) || !isFiniteNumber(value.buttons))
-      return null;
-    return { type: "pointer", action: value.action, x: value.x, y: value.y, button: value.button, buttons: value.buttons, modifiers };
-  }
-  if (value.type === "wheel") {
-    if (!isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.deltaX) || !isFiniteNumber(value.deltaY))
-      return null;
-    return { type: "wheel", x: value.x, y: value.y, deltaX: value.deltaX, deltaY: value.deltaY, modifiers };
-  }
-  if (value.type === "key") {
-    if (value.action !== "down" && value.action !== "up")
-      return null;
-    if (!isText(value.key) || !isText(value.code) || value.key.length > 64 || value.code.length > 64)
-      return null;
-    if (value.keyCode === void 0)
-      return { type: "key", action: value.action, key: value.key, code: value.code, modifiers };
-    if (!isFiniteNumber(value.keyCode) || !Number.isInteger(value.keyCode) || value.keyCode < 0 || value.keyCode > 255)
-      return null;
-    return { type: "key", action: value.action, key: value.key, code: value.code, keyCode: value.keyCode, modifiers };
-  }
-  return null;
-};
-var readSurfaceInputBatch = (body) => {
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  if (Object(parsed) !== parsed || parsed === null || !Array.isArray(parsed.events))
-    return null;
-  if (parsed.events.length > SURFACE_INPUT_BATCH_MAX)
-    return null;
-  const events = [];
-  for (const item of parsed.events) {
-    if (Object(item) !== item || item === null)
-      return null;
-    const event = readEvent(item);
-    if (!event)
-      return null;
-    events.push(event);
-  }
-  return { events };
-};
-var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
-var readSurfaceControlNotice = (body) => {
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  if (Object(parsed) !== parsed || parsed === null)
-    return null;
-  const { controller, viewer } = parsed;
-  if (!isText(controller) || !CONTROLLERS.has(controller))
-    return null;
-  const notice = { controller };
-  if (controller === "user" && isText(viewer) && viewer.length > 0)
-    notice.viewer = viewer;
-  return notice;
-};
-var readSurfaceResizeRequest = (body) => {
-  let parsed;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return null;
-  }
-  if (Object(parsed) !== parsed || parsed === null)
-    return null;
-  const { width, height } = parsed;
-  if (!isFiniteNumber(width) || !isFiniteNumber(height))
-    return null;
-  if (width < 1 || height < 1 || width > SURFACE_DIMENSION_MAX || height > SURFACE_DIMENSION_MAX)
-    return null;
-  return { width: Math.round(width), height: Math.round(height) };
-};
 
 // src/page-scripts.js
 var MAX_TEXT_CHARS = 6e3;
@@ -8822,6 +8881,38 @@ var createService = ({ runtime, token, port = 0 }) => {
   };
 };
 
+// src/session-marks.js
+var MARK = Object.freeze({ icon: "computer", tone: "info", text: "A browser is open for this chat" });
+var REFUSED = /* @__PURE__ */ new Set([400, 403, 404]);
+var createSessionMarks = ({ host }) => {
+  const marked = /* @__PURE__ */ new Set();
+  let wanted = /* @__PURE__ */ new Set();
+  let refused = false;
+  let queue = Promise.resolve();
+  const reconcile = async () => {
+    while (!refused) {
+      const sessionId = [...wanted].find((id) => !marked.has(id)) ?? [...marked].find((id) => !wanted.has(id));
+      if (!sessionId) return;
+      const add = wanted.has(sessionId);
+      try {
+        await host.setMark({ sessionId }, add ? MARK : null);
+      } catch (error) {
+        if (REFUSED.has(error?.status)) refused = true;
+        return;
+      }
+      if (add) marked.add(sessionId);
+      else marked.delete(sessionId);
+    }
+  };
+  return {
+    sync(sessionIds) {
+      wanted = new Set(sessionIds);
+      queue = queue.then(reconcile);
+      return queue;
+    }
+  };
+};
+
 // src/main.js
 var readPort = (value) => {
   const port = Number(value);
@@ -8841,8 +8932,10 @@ var startService = async ({
   }
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
+  const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
   const browserRuntime = runtime ?? createBrowserManager({
-    createRuntime: () => createBrowserRuntime({ ...config, devServers })
+    createRuntime: () => createBrowserRuntime({ ...config, devServers }),
+    ...marks ? { onSessionsChanged: marks.sync } : {}
   });
   const service = createService({
     runtime: browserRuntime,

@@ -40,6 +40,7 @@ The bundles are committed, because Git installations use them as they are. Rebui
 | `src/inspector-page.js`, `src/inspector.js` | The Browser inspector page and its capture |
 | `src/status-section.js` | The Work Status section: its rows, Chrome's memory, and Close |
 | `src/status-page.js` | The note hosts before 2.5.2 show in that section's place (`panel/status.html`) |
+| `src/session-marks.js` | The sidebar mark on each chat with a browser |
 
 ## Validation
 

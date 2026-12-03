@@ -37,6 +37,7 @@
         },
         "height": 28
       },
+      "marks": true,
       "service": {
         "entry": "service/main.js",
         "runtime": "host",

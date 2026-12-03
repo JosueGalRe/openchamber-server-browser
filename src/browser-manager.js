@@ -24,6 +24,8 @@ export const createBrowserManager = ({
   now = Date.now,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  // Called with the chats that have a browser whenever one opens or closes.
+  onSessionsChanged = () => {},
 }) => {
   if (typeof createRuntime !== 'function') throw new Error('createBrowserManager requires a runtime factory');
   if (!Number.isInteger(maxScopes) || maxScopes < 1) throw new Error('maxScopes must be a positive integer');
@@ -101,8 +103,11 @@ export const createBrowserManager = ({
     for (const waiter of selectionWaiters) finishSelectionWaiter(waiter);
   };
 
+  const reportSessions = () => onSessionsChanged(Array.from(scopes.values(), (entry) => entry.sessionId));
+
   const removeScope = (entry) => {
     scopes.delete(entry.id);
+    reportSessions();
     if (selectedScopeId === entry.id) {
       for (const pending of frameControllers) pending.abort();
       selectedScopeId = null;
@@ -150,6 +155,7 @@ export const createBrowserManager = ({
       lastActivityAt: now(),
     };
     scopes.set(id, entry);
+    reportSessions();
     if (notice && scopeId(notice) === id) notice = null;
     entry.runtime.onDead(() => enqueue(async () => {
       if (scopes.get(id) !== entry) return;
