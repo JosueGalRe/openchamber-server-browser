@@ -153,6 +153,8 @@ export const createBrowserManager = ({
       sessionId: context.sessionId,
       runtime: createRuntime(context),
       lastActivityAt: now(),
+      // Times the user handed this browser back; the handback wait compares them.
+      handbacks: 0,
     };
     scopes.set(id, entry);
     reportSessions();
@@ -239,7 +241,7 @@ export const createBrowserManager = ({
       return enqueue(async () => {
         if (closed) throw new Error('Browser manager is closed');
         if (controller === 'user') {
-          throw new Error('The user controls the browser. Wait for them to hand control back.');
+          throw new Error('The user controls the browser. Wait for them to hand control back: the openchamber tool\'s wait.start with source "server-browser/handback" wakes this chat when they do.');
         }
         const entry = await ensureScope(context);
         touch(entry);
@@ -279,6 +281,7 @@ export const createBrowserManager = ({
           problems: entry.runtime.problemCounts ?? { errors: 0, warnings: 0 },
           agentActive: entry.runtime.agentActive === true,
           chromePid: entry.runtime.chromePid ?? null,
+          handbacks: entry.handbacks,
         })),
       };
     },
@@ -472,6 +475,10 @@ export const createBrowserManager = ({
     },
     surfaceControl(nextController, viewer = null) {
       return enqueue(() => {
+        if (controller === 'user' && nextController !== 'user') {
+          const entry = selected();
+          if (entry) entry.handbacks += 1;
+        }
         controller = nextController;
         controllingViewer = nextController === 'user' ? viewer ?? controllingViewer : null;
         return selected()?.runtime.surfaceControl(nextController);

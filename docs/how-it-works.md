@@ -8,6 +8,8 @@ The extension provides OpenChamber's browser provider and a shared surface. Its 
 
 OpenChamber owns the control handoff. Your first click, key, wheel, or paste in the picture takes control and also reaches the page. While you hold control, OpenChamber refuses the agent's browser actions; **Hand back to agent** releases it. The "Click or type to take control" line and that button belong to OpenChamber's panel, not to this extension.
 
+**Waiting for you.** From OpenChamber 2.7.1, an agent that needs you for a step only you can do, like a sign-in or a captcha, can start the `server-browser/handback` wait with the `openchamber` tool's `wait.start`, ask you, and end its turn. OpenChamber wakes the chat with one message once you hand its browser back, or once that browser closes or the service restarts. Agents find the wait through `wait.list`.
+
 OpenCode 2 also gives agents its own `browser.*` tools, such as `browser.tabs.open`, for its desktop app. Those calls never reach this extension and fail with `browser.disconnected` on a web host.
 
 ## Agent actions
@@ -132,7 +134,7 @@ How it behaves:
 From OpenChamber 2.7.1, every chat with a server browser shows a computer icon on its row in the sidebar, "A browser is open for this chat". Clicking it opens that chat and the panel, which brings its browser into view.
 
 - **Lifetime.** The service sets the mark when the chat's browser starts and clears it when the browser closes, expires, or crashes. OpenChamber drops every mark when the service stops, and the browsers stop with it.
-- **Approval.** Marks are a capability of their own, "Show marks in the sidebar". OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds marks, approve it in Settings → Extensions before the agent can use the browser.
+- **Approval.** Marks are a capability of their own, "Show marks in the sidebar", and so is the handback wait, listed under waking sessions. OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds them, approve it in Settings → Extensions before the agent can use the browser.
 - **Where.** VS Code and the phone show no marks. OpenChamber 2.0.1 to 2.7.0 ignore the manifest key. Before 2.7.0 the service has no way to call back; 2.7.0 refuses its first call and the service stops asking.
 
 ## Native select menus

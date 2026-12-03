@@ -38,6 +38,14 @@
         "height": 28
       },
       "marks": true,
+      "waits": [
+        {
+          "id": "handback",
+          "title": "Browser handed back",
+          "description": "Wakes the session once the user hands this chat's server browser back after a step only they can do, like a sign-in or a captcha, or once that browser closes",
+          "interval": 10000
+        }
+      ],
       "service": {
         "entry": "service/main.js",
         "runtime": "host",

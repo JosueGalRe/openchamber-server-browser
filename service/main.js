@@ -3779,6 +3779,76 @@ var createServiceHost = ({ env }) => {
   };
 };
 
+// node_modules/@openchamber/sdk/dist/waits.js
+var WAITS_START_PATH = "/waits/start";
+var WAITS_CHECK_PATH = "/waits/check";
+var WAITS_WIRE_VERSION = 1;
+var parseBody = (body) => {
+  try {
+    const parsed = JSON.parse(body);
+    return Object(parsed) === parsed && parsed !== null && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+var argsOf = (wire) => {
+  if (Object(wire) !== wire || wire === void 0 || Array.isArray(wire))
+    return null;
+  const args = {};
+  for (const [name, entry] of Object.entries(wire)) {
+    if (String(entry) !== entry && !Number.isFinite(entry) && entry !== true && entry !== false)
+      return null;
+    args[name] = entry;
+  }
+  return args;
+};
+var readWaitStartRequest = (body) => {
+  const wire = parseBody(body);
+  if (!wire || wire.v !== WAITS_WIRE_VERSION)
+    return null;
+  const { requestId, wait: wait2 } = wire;
+  if (String(requestId) !== requestId || requestId.length === 0)
+    return null;
+  if (Object(wait2) !== wait2 || wait2 === void 0)
+    return null;
+  const { id, type, session } = wait2;
+  if (String(id) !== id || id.length === 0 || String(type) !== type || type.length === 0)
+    return null;
+  const args = argsOf(wait2.args);
+  if (!args)
+    return null;
+  if (Object(session) !== session || session === void 0)
+    return null;
+  const sessionId = session.id;
+  if (String(sessionId) !== sessionId || sessionId.length === 0)
+    return null;
+  const directory = session.directory;
+  if (directory !== null && (String(directory) !== directory || directory.length === 0))
+    return null;
+  return { v: WAITS_WIRE_VERSION, requestId, wait: { id, type, args, session: { id: sessionId, directory } } };
+};
+var readWaitCheckRequest = (body) => {
+  const wire = parseBody(body);
+  if (!wire || wire.v !== WAITS_WIRE_VERSION)
+    return null;
+  const { requestId } = wire;
+  if (String(requestId) !== requestId || requestId.length === 0 || !Array.isArray(wire.waits))
+    return null;
+  const waits = [];
+  for (const entry of wire.waits) {
+    if (Object(entry) !== entry || entry.state === void 0)
+      return null;
+    const { id, type, state } = entry;
+    if (String(id) !== id || id.length === 0 || String(type) !== type || type.length === 0)
+      return null;
+    const args = argsOf(entry.args);
+    if (!args)
+      return null;
+    waits.push({ id, type, args, state });
+  }
+  return { v: WAITS_WIRE_VERSION, requestId, waits };
+};
+
 // node_modules/@openchamber/sdk/dist/contract.js
 var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
 var GUEST_CLIPBOARD_TEXT_MAX = 32e3;
@@ -4605,7 +4675,7 @@ var createBrowserManager = ({
   let surfaceSize = null;
   let devicePixelRatio = null;
   let viewerTheme = null;
-  let closed = false;
+  let closed2 = false;
   let notice = null;
   const enqueue = (operation) => {
     const pending = operationQueue.catch(() => {
@@ -4677,14 +4747,16 @@ var createBrowserManager = ({
         throw new Error(`The browser scope limit (${maxScopes}) is in use by chats active in the last minute; try again shortly`);
       }
       await removeScope(oldest);
-      if (closed) throw new Error("Browser manager is closed");
+      if (closed2) throw new Error("Browser manager is closed");
     }
     const entry = {
       id,
       directory: context.directory,
       sessionId: context.sessionId,
       runtime: createRuntime(context),
-      lastActivityAt: now()
+      lastActivityAt: now(),
+      // Times the user handed this browser back; the handback wait compares them.
+      handbacks: 0
     };
     scopes.set(id, entry);
     reportSessions();
@@ -4745,7 +4817,7 @@ var createBrowserManager = ({
     await selectLatest();
   });
   const scheduleSweep = () => {
-    if (closed) return;
+    if (closed2) return;
     sweepTimer = setTimer(() => {
       sweepTimer = null;
       void sweepIdleScopes().catch(() => {
@@ -4760,9 +4832,9 @@ var createBrowserManager = ({
     },
     perform(action, parameters, signal, context) {
       return enqueue(async () => {
-        if (closed) throw new Error("Browser manager is closed");
+        if (closed2) throw new Error("Browser manager is closed");
         if (controller === "user") {
-          throw new Error("The user controls the browser. Wait for them to hand control back.");
+          throw new Error(`The user controls the browser. Wait for them to hand control back: the openchamber tool's wait.start with source "server-browser/handback" wakes this chat when they do.`);
         }
         const entry = await ensureScope(context);
         touch(entry);
@@ -4801,7 +4873,8 @@ var createBrowserManager = ({
           viewport: entry.runtime.viewportState ?? null,
           problems: entry.runtime.problemCounts ?? { errors: 0, warnings: 0 },
           agentActive: entry.runtime.agentActive === true,
-          chromePid: entry.runtime.chromePid ?? null
+          chromePid: entry.runtime.chromePid ?? null,
+          handbacks: entry.handbacks
         }))
       };
     },
@@ -4816,7 +4889,7 @@ var createBrowserManager = ({
     // action. The dock reports that chat; the host does not attest it per request.
     openScope(context, expectedGeneration, access) {
       return enqueue(async () => {
-        if (closed) throw new Error("Browser manager is closed");
+        if (closed2) throw new Error("Browser manager is closed");
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
         const entry = await ensureScope(context);
@@ -4912,7 +4985,7 @@ var createBrowserManager = ({
     },
     async surfaceFrame({ after, wait: wait2, signal }) {
       const entry = selected();
-      if (closed) return null;
+      if (closed2) return null;
       signal?.throwIfAborted();
       if (!entry) {
         if (wait2 === 0) return null;
@@ -4992,6 +5065,10 @@ var createBrowserManager = ({
     },
     surfaceControl(nextController, viewer = null) {
       return enqueue(() => {
+        if (controller === "user" && nextController !== "user") {
+          const entry = selected();
+          if (entry) entry.handbacks += 1;
+        }
         controller = nextController;
         controllingViewer = nextController === "user" ? viewer ?? controllingViewer : null;
         return selected()?.runtime.surfaceControl(nextController);
@@ -5031,8 +5108,8 @@ var createBrowserManager = ({
       return enqueue(() => requireSelected().runtime.surfaceClipboard());
     },
     close() {
-      if (closed) return operationQueue;
-      closed = true;
+      if (closed2) return operationQueue;
+      closed2 = true;
       if (sweepTimer) clearTimer(sweepTimer);
       sweepTimer = null;
       for (const pending of frameControllers) pending.abort();
@@ -5843,7 +5920,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
   let child = null;
   let profileDir = null;
   let result = null;
-  let closed = false;
+  let closed2 = false;
   const exitListeners = /* @__PURE__ */ new Set();
   const removeProfile = async () => {
     if (!profileDir) return;
@@ -5873,7 +5950,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "openchamber-server-browser-"));
     await fs.promises.chmod(profileDir, 448);
     const userAgent = await userAgentArgs(binary);
-    if (closed) throw new Error("Chrome launch was cancelled");
+    if (closed2) throw new Error("Chrome launch was cancelled");
     child = spawn(binary, [
       "--headless=new",
       // Headless mode sets navigator.webdriver, which Google sign-in also refuses.
@@ -5901,7 +5978,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
       exitError = new Error(`Chrome failed to spawn: ${error.message}`);
     });
     child.once("exit", (code, signal) => {
-      if (closed) return;
+      if (closed2) return;
       if (!result) exitError = new Error(`Chrome exited during startup (code ${code ?? "null"}, signal ${signal ?? "none"})`);
       else for (const listener of exitListeners) listener({ code, signal });
     });
@@ -5909,7 +5986,7 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     const activePortPath = path.join(profileDir, "DevToolsActivePort");
     let endpoint = null;
     while (!endpoint && Date.now() < deadline) {
-      if (closed) throw new Error("Chrome launch was cancelled");
+      if (closed2) throw new Error("Chrome launch was cancelled");
       if (exitError) throw exitError;
       try {
         endpoint = parseEndpoint(await fs.promises.readFile(activePortPath, "utf8"));
@@ -5919,13 +5996,13 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
     }
     if (!endpoint) throw new Error("Timed out waiting for Chrome DevTools readiness");
     const version = await probeVersion(endpoint);
-    if (closed) throw new Error("Chrome launch was cancelled");
+    if (closed2) throw new Error("Chrome launch was cancelled");
     result = { endpoint, version, process: child, profileDir };
     return result;
   };
   return {
     ensure() {
-      if (closed) return Promise.reject(new Error("Chrome process manager is closed"));
+      if (closed2) return Promise.reject(new Error("Chrome process manager is closed"));
       if (result) return Promise.resolve(result);
       if (!launchPromise) {
         launchPromise = launch().catch(async (error) => {
@@ -5937,8 +6014,8 @@ var createChromeProcess = ({ chromePath = null, startupTimeoutMs = 15e3 } = {}) 
       return launchPromise;
     },
     async close() {
-      if (closed) return;
-      closed = true;
+      if (closed2) return;
+      closed2 = true;
       const processToWait = child;
       const exited = waitForExit(processToWait);
       killChild();
@@ -6790,7 +6867,7 @@ var createPolicyProxy = (policy = {}) => {
   const downstreamSockets = /* @__PURE__ */ new Set();
   const upstreamSockets = /* @__PURE__ */ new Set();
   let listening = false;
-  let closed = false;
+  let closed2 = false;
   let closePromise = null;
   const track = (collection, socket) => {
     collection.add(socket);
@@ -6810,7 +6887,7 @@ var createPolicyProxy = (policy = {}) => {
       const decision = await classifyProxyTarget(request.url, policy);
       await new Promise((resolve) => setImmediate(resolve));
       if (downstreamClosed || response.writableEnded) return;
-      if (closed) return denyHttp(response, "Browser proxy is closed");
+      if (closed2) return denyHttp(response, "Browser proxy is closed");
       if (!decision.allowed) {
         return denyHttp(response, decision.reason, {
           origin: originOf(request.url),
@@ -6857,7 +6934,7 @@ var createPolicyProxy = (policy = {}) => {
       const decision = await classifyProxyTarget(`https://${request.url}`, policy);
       await new Promise((resolve) => setImmediate(resolve));
       if (downstreamClosed) return;
-      if (closed) return client.destroy();
+      if (closed2) return client.destroy();
       if (!decision.allowed) return denySocket(client, decision.reason);
       upstream = track(upstreamSockets, net.connect({
         host: decision.address,
@@ -6884,7 +6961,7 @@ var createPolicyProxy = (policy = {}) => {
       const decision = await classifyProxyTarget(request.url, policy);
       await new Promise((resolve) => setImmediate(resolve));
       if (downstreamClosed) return;
-      if (closed) return client.destroy();
+      if (closed2) return client.destroy();
       if (!decision.allowed) return denySocket(client, decision.reason);
       if (decision.url.protocol !== "ws:") return denySocket(client, "Plain upgrades must use WebSocket");
       upstream = track(upstreamSockets, net.connect({
@@ -6916,7 +6993,7 @@ var createPolicyProxy = (policy = {}) => {
     },
     async listen() {
       if (listening) return this.address;
-      if (closed) throw new Error("Browser proxy is closed");
+      if (closed2) throw new Error("Browser proxy is closed");
       await new Promise((resolve, reject2) => {
         server.once("error", reject2);
         server.listen(0, "127.0.0.1", resolve);
@@ -6926,7 +7003,7 @@ var createPolicyProxy = (policy = {}) => {
     },
     close() {
       if (closePromise) return closePromise;
-      closed = true;
+      closed2 = true;
       closePromise = new Promise((resolve) => {
         if (listening) server.close(resolve);
         else resolve();
@@ -7282,7 +7359,7 @@ var createSurface = (runtime) => {
   let unsubscribe = null;
   let latest = null;
   let sequence = 0;
-  let closed = false;
+  let closed2 = false;
   let startPromise = null;
   let target = 0;
   let swallowEscapeUp = false;
@@ -7318,7 +7395,7 @@ var createSurface = (runtime) => {
     for (; ; ) {
       const expected = target;
       const current = await runtime.surfacePage();
-      if (closed) throw new Error("Surface is closed");
+      if (closed2) throw new Error("Surface is closed");
       if (page?.sessionId === current.sessionId && unsubscribe) return current;
       detach();
       page = current;
@@ -7349,11 +7426,11 @@ var createSurface = (runtime) => {
         });
       } catch (error) {
         detach();
-        if (closed || Date.now() > retryUntil) throw error;
+        if (closed2 || Date.now() > retryUntil) throw error;
         await new Promise((resolve) => setTimeout(resolve, 50));
         continue;
       }
-      if (closed) {
+      if (closed2) {
         detach();
         throw new Error("Surface is closed");
       }
@@ -7362,7 +7439,7 @@ var createSurface = (runtime) => {
     }
   };
   const start = () => {
-    if (closed) return Promise.reject(new Error("Surface is closed"));
+    if (closed2) return Promise.reject(new Error("Surface is closed"));
     if (!startPromise) startPromise = startSurface().catch((error) => {
       unsubscribe?.();
       unsubscribe = null;
@@ -7375,7 +7452,7 @@ var createSurface = (runtime) => {
   };
   return {
     async frame({ after, wait: wait2, signal }) {
-      if (closed) return null;
+      if (closed2) return null;
       signal?.throwIfAborted();
       await start();
       signal?.throwIfAborted();
@@ -7443,8 +7520,8 @@ var createSurface = (runtime) => {
       for (const waiter of waiters) finishWaiter(waiter, null);
     },
     async close() {
-      if (closed) return;
-      closed = true;
+      if (closed2) return;
+      closed2 = true;
       for (const waiter of waiters) finishWaiter(waiter, null);
       await startPromise?.catch(() => {
       });
@@ -7506,7 +7583,7 @@ var createBrowserRuntime = ({
   let startupPromise = null;
   let pagePromise = null;
   let actionQueue = Promise.resolve();
-  let closed = false;
+  let closed2 = false;
   let dead = null;
   const deathListeners = /* @__PURE__ */ new Set();
   let viewportConfig = { mode: "auto", source: "viewer", mobile: false, fixed: null, panel: null };
@@ -7519,7 +7596,7 @@ var createBrowserRuntime = ({
   };
   const devtoolsSize = () => ({ ...viewportConfig.panel ?? presetViewport("desktop"), deviceScaleFactor: scale });
   const markDead = () => {
-    if (closed || dead) return;
+    if (closed2 || dead) return;
     dead = new Error("Chrome for this chat stopped unexpectedly; retry the action to start a new browser");
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
@@ -7623,7 +7700,7 @@ var createBrowserRuntime = ({
           if (typeof entries[index]?.url === "string" && entries[index].url) current.url = entries[index].url;
         } catch {
         }
-      } while (current.navigationStale && !closed && tabs.get(current.targetId) === current);
+      } while (current.navigationStale && !closed2 && tabs.get(current.targetId) === current);
     })().finally(() => {
       current.navigationRefresh = null;
     });
@@ -7678,7 +7755,7 @@ var createBrowserRuntime = ({
     if (pending) return pending;
     const attached = (async () => {
       const sessionId = await cdp.attach(targetId);
-      if (closed) throw new Error("Browser runtime is closed");
+      if (closed2) throw new Error("Browser runtime is closed");
       const current = createTab(targetId, sessionId, openerId);
       current.compatibility = createNativeSelectCompatibility({
         ensurePage: async () => pageOf(current),
@@ -7778,7 +7855,7 @@ var createBrowserRuntime = ({
     let nextContextId = null;
     try {
       const [proxyAddress, processInfo] = await Promise.all([proxy.listen(), chrome.ensure()]);
-      if (closed) throw new Error("Browser runtime is closed");
+      if (closed2) throw new Error("Browser runtime is closed");
       nextCdp = await connectCdp(processInfo.endpoint);
       const context = await nextCdp.send("Target.createBrowserContext", {
         proxyServer: proxyAddress,
@@ -7786,7 +7863,7 @@ var createBrowserRuntime = ({
       });
       if (typeof context.browserContextId !== "string") throw new Error("Chrome returned no browser context id");
       nextContextId = context.browserContextId;
-      if (closed) throw new Error("Browser runtime is closed");
+      if (closed2) throw new Error("Browser runtime is closed");
       cdp = nextCdp;
       contextId = nextContextId;
       devtools = createDevTools({
@@ -7810,7 +7887,7 @@ var createBrowserRuntime = ({
     }
   };
   const ensureStarted = async () => {
-    if (closed) throw new Error("Browser runtime is closed");
+    if (closed2) throw new Error("Browser runtime is closed");
     if (dead) throw dead;
     if (cdp?.isOpen && contextId) return;
     if (!startupPromise) startupPromise = start().catch((error) => {
@@ -7829,7 +7906,7 @@ var createBrowserRuntime = ({
     targetCreation = creation.catch(() => {
     });
     const current = await attachTab((await creation).targetId);
-    if (closed) throw new Error("Browser runtime is closed");
+    if (closed2) throw new Error("Browser runtime is closed");
     if (!background) await activate(current);
     return current;
   };
@@ -7943,7 +8020,7 @@ var createBrowserRuntime = ({
     return { width, height };
   };
   runtime.command = async (name, parameters = {}) => {
-    if (closed) throw new Error("Browser runtime is closed");
+    if (closed2) throw new Error("Browser runtime is closed");
     await contextMenu.close();
     if (name === "tab-new") {
       await openTab();
@@ -8028,7 +8105,7 @@ var createBrowserRuntime = ({
     return inspector.start(activeTab());
   };
   runtime.perform = (action, parameters, callerSignal) => {
-    if (closed) return Promise.reject(new Error("Browser runtime is closed"));
+    if (closed2) return Promise.reject(new Error("Browser runtime is closed"));
     if (runtime.controller === "user") {
       return Promise.reject(new Error("The user controls the browser. Wait for them to hand control back."));
     }
@@ -8073,8 +8150,8 @@ var createBrowserRuntime = ({
     return () => tabListeners.delete(listener);
   };
   runtime.close = async () => {
-    if (closed) return;
-    closed = true;
+    if (closed2) return;
+    closed2 = true;
     shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
     await chrome.close();
     cdp?.close();
@@ -8280,13 +8357,31 @@ var createDevServerScanner = ({
 };
 
 // src/service.js
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 import http2 from "node:http";
 import net3 from "node:net";
 
+// src/handback-wait.js
+import crypto5 from "node:crypto";
+var PROCESS_ID = crypto5.randomUUID();
+var closed = (id) => ({ id, fired: true, summary: "The server browser of this chat closed before the user handed it back." });
+var startHandbackWait = (runtime, { type, session }) => {
+  if (type !== "handback") return { ok: false, error: `This service has no wait "${type}".` };
+  const scope = runtime.state().scopes.find((candidate) => candidate.sessionId === session.id && (session.directory === null || candidate.directory === session.directory));
+  if (!scope) return { ok: false, error: "This chat has no server browser yet. Open the page the user needs first." };
+  return { ok: true, state: { process: PROCESS_ID, scope: scope.id, handbacks: scope.handbacks } };
+};
+var checkHandbackWait = (runtime, { id, state }) => {
+  if (state?.process !== PROCESS_ID) return closed(id);
+  const scope = runtime.state().scopes.find((candidate) => candidate.id === state.scope);
+  if (!scope) return closed(id);
+  if (scope.handbacks > state.handbacks) return { id, fired: true, summary: "The user handed the server browser back." };
+  return { id, fired: false };
+};
+
 // src/status-section.js
 import { spawn as spawnProcess2 } from "node:child_process";
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 import fs4 from "node:fs/promises";
 var STEP_SECONDS = 30;
 var CHART_POINTS = 60;
@@ -8294,7 +8389,7 @@ var CHART_GAP_MS = 3 * STEP_SECONDS * 1e3;
 var LABEL_MAX = 60;
 var TEXT_MAX = 200;
 var clip = (text2, max) => text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
-var scopeKey = (id) => crypto5.createHash("sha256").update(id).digest("hex").slice(0, 16);
+var scopeKey = (id) => crypto6.createHash("sha256").update(id).digest("hex").slice(0, 16);
 var formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 var pageHost = (url) => {
   try {
@@ -8471,7 +8566,7 @@ var authorized = (request, token) => {
   if (typeof header !== "string" || !header.startsWith("Bearer ")) return false;
   const provided = Buffer.from(header.slice(7));
   const expected = Buffer.from(token);
-  return provided.length === expected.length && crypto6.timingSafeEqual(provided, expected);
+  return provided.length === expected.length && crypto7.timingSafeEqual(provided, expected);
 };
 var withScheme = (address) => {
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(address)) return address;
@@ -8610,6 +8705,16 @@ var createService = ({ runtime, token, port = 0 }) => {
       } catch (error) {
         return json(response, 200, { ok: false, error: errorMessage(error) });
       }
+    }
+    if (request.method === "POST" && url.pathname === WAITS_START_PATH) {
+      const parsed = readWaitStartRequest(await readBody(request));
+      if (!parsed) return text(response, 400, "Invalid wait start request\n");
+      return json(response, 200, startHandbackWait(runtime, parsed.wait));
+    }
+    if (request.method === "POST" && url.pathname === WAITS_CHECK_PATH) {
+      const parsed = readWaitCheckRequest(await readBody(request));
+      if (!parsed) return text(response, 400, "Invalid wait check request\n");
+      return json(response, 200, { results: parsed.waits.map((wait2) => checkHandbackWait(runtime, wait2)) });
     }
     if (url.pathname === "/status" && request.method === "GET") {
       return json(response, 200, await status.view(url.searchParams.get("directory") || null));
@@ -8870,9 +8975,9 @@ var createService = ({ runtime, token, port = 0 }) => {
         }
         await runtime.close();
         if (listening) {
-          const closed = new Promise((resolve) => server.close(resolve));
+          const closed2 = new Promise((resolve) => server.close(resolve));
           server.closeAllConnections?.();
-          await closed;
+          await closed2;
         }
         listening = false;
       })();

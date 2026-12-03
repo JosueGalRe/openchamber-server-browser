@@ -20,12 +20,17 @@ import {
   SURFACE_VIEWER_CONTROLS_HEADER,
   SURFACE_VIEWER_HEADER,
   SURFACE_WIDTH_HEADER,
+  WAITS_CHECK_PATH,
+  WAITS_START_PATH,
   readBrowserProviderRequest,
   readSurfaceControlNotice,
   readSurfaceInputBatch,
   readSurfaceResizeRequest,
+  readWaitCheckRequest,
+  readWaitStartRequest,
 } from '@openchamber/sdk';
 import { readMenuTheme } from './context-menu.js';
+import { checkHandbackWait, startHandbackWait } from './handback-wait.js';
 import { InspectorError } from './inspector.js';
 import { createStatusSection } from './status-section.js';
 import { MAX_VIEWPORT_DIMENSION } from './viewports.js';
@@ -224,6 +229,16 @@ export const createService = ({ runtime, token, port = 0 }) => {
       } catch (error) {
         return json(response, 200, { ok: false, error: errorMessage(error) });
       }
+    }
+    if (request.method === 'POST' && url.pathname === WAITS_START_PATH) {
+      const parsed = readWaitStartRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid wait start request\n');
+      return json(response, 200, startHandbackWait(runtime, parsed.wait));
+    }
+    if (request.method === 'POST' && url.pathname === WAITS_CHECK_PATH) {
+      const parsed = readWaitCheckRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid wait check request\n');
+      return json(response, 200, { results: parsed.waits.map((wait) => checkHandbackWait(runtime, wait)) });
     }
     // The Work Status section. The host shows `message` when an action fails.
     if (url.pathname === '/status' && request.method === 'GET') {

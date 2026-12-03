@@ -114,6 +114,22 @@ test('answers the Work Status section and closes the browser its button names', 
   assert.deepEqual(elsewhere.rows.map((row) => row.id), ['none']);
 });
 
+test('starts and checks the handback wait over the waits wire', async (context) => {
+  const fixture = await startFixture();
+  context.after(() => fixture.service.close());
+  const post = (path, body) => fetch(`${fixture.origin}${path}`, { method: 'POST', headers: authorization, body: JSON.stringify(body) });
+
+  const started = await post('/waits/start', { v: 1, requestId: 'r1', wait: { id: 'w1', type: 'handback', args: {}, session: { id: 'ses_1', directory: '/repo' } } });
+  const { state } = await started.json();
+  const checked = await post('/waits/check', { v: 1, requestId: 'r2', waits: [{ id: 'w1', type: 'handback', args: {}, state }] });
+  const invalid = await post('/waits/check', { v: 2, requestId: 'r3', waits: [] });
+
+  assert.equal(started.status, 200);
+  assert.equal(state.scope, '["/repo","ses_1"]');
+  assert.deepEqual(await checked.json(), { results: [{ id: 'w1', fired: false }] });
+  assert.equal(invalid.status, 400);
+});
+
 test('dispatches SDK browser and surface protocol requests', async (context) => {
   const fixture = await startFixture();
   context.after(() => fixture.service.close());
