@@ -128,7 +128,6 @@ How it behaves:
   - On Linux it reads each process's proportional size from `/proc`, which needs kernel 4.14 or newer.
   - Elsewhere the Chrome line is left out.
 - **Lifetimes.** Reading the section never keeps a browser alive: browsers still close after five minutes unused. A read does start the service process when it is not running, without starting Chrome, and that process stays up while Work Status is on screen.
-- **Older hosts.** OpenChamber 2.0.1 to 2.5.1 cannot draw the section and show a one-line note in its place.
 
 ## Sidebar marks
 

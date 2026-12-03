@@ -30,12 +30,10 @@
         "mobile": true
       },
       "statusSection": {
-        "entry": "panel/status.html",
         "source": {
           "path": "/status",
           "interval": 5000
-        },
-        "height": 28
+        }
       },
       "marks": true,
       "sessionEvents": {
