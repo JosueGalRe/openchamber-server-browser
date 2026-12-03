@@ -11,7 +11,14 @@
       html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
       button, input, select { font: inherit; }
       #root { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: start; padding: 4px 8px 0; background: var(--oc-bg, transparent); color: var(--oc-fg, inherit); }
-      #root.console-open { grid-template-rows: auto auto minmax(0, 1fr); }
+      #root.console-open { grid-template-rows: auto auto auto minmax(0, 1fr); }
+      #root.console-open .console { grid-row: 4; }
+      .dialog-row { gap: 6px; padding: 0 0 6px; font-size: 12px; }
+      .dialog-message { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+      .dialog-row .dialog-input { flex: 0 1 200px; }
+      .dialog-button { flex: 0 0 auto; height: 24px; padding: 0 12px; border: 1px solid var(--oc-border, currentColor); border-radius: 999px; background: transparent; color: var(--oc-fg, inherit); font-size: 12px; cursor: pointer; }
+      .dialog-button:hover:not(:disabled) { background: var(--oc-hover, transparent); }
+      .dialog-button:last-child { border-color: var(--oc-primary, currentColor); background: var(--oc-primary, transparent); color: var(--oc-primary-fg, var(--oc-fg, inherit)); }
       .row { display: flex; align-items: center; min-width: 0; }
       .tab-strip { height: 32px; gap: 4px; }
       .divider { flex: 0 0 1px; width: 1px; height: 16px; margin: 0 4px; background: var(--oc-subtle, var(--oc-border, currentColor)); }
@@ -85,6 +92,9 @@
         .navigation-row { flex-wrap: wrap; row-gap: 6px; }
         .omnibox, .custom-size { flex-basis: calc(100% - 140px); }
         .custom-size + .divider { display: none; }
+        .dialog-row { flex-wrap: wrap; row-gap: 6px; justify-content: flex-end; }
+        .dialog-message { flex-basis: 100%; }
+        .dialog-row .dialog-input { flex: 1 1 0; }
       }
       /* Under a finger the controls reach the app's touch sizes, and text fields keep 16px text, below which iOS zooms in on focus. */
       @media (pointer: coarse) {
@@ -93,6 +103,7 @@
         .page-tab-close { width: 28px; height: 28px; flex-basis: 28px; }
         .new-tab { width: 34px; height: 34px; flex-basis: 34px; }
         .chat-button { height: 30px; }
+        .dialog-button { height: 36px; padding: 0 16px; font-size: 13px; }
         .navigation-row button { width: 36px; height: 36px; flex-basis: 36px; }
         .navigation-row .keyboard-toggle { display: inline-flex; }
         .navigation-row .problems { height: 28px; }

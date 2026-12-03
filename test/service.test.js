@@ -51,6 +51,7 @@ const createRuntime = () => {
     async setNativeSelectCompatibility(enabled, generation) { calls.push(['select-compatibility', enabled, generation]); },
     async setDevTools(open, generation) { calls.push(['devtools', open, generation]); },
     async typeText(events, generation) { calls.push(['type', events, generation]); },
+    async answerDialog(accept, text, generation) { calls.push(['dialog', accept, text, generation]); },
     async surfaceFrame(request) {
       calls.push(['frame', request.after, request.wait]);
       return { sequence: 4, bytes: Buffer.from('jpeg'), mime: 'image/jpeg', width: 800, height: 600, title: 'Frame 😀\nTitle' };
@@ -130,6 +131,22 @@ test('closes the browser of a chat that was archived or deleted, and only that o
   assert.deepEqual([other.status, archived.status, deleted.status, invalid.status], [200, 200, 200, 400]);
   assert.deepEqual(await archived.json(), { ok: true });
   assert.deepEqual(fixture.runtime.calls, [['close-scope', '["/repo","ses_1"]'], ['close-scope', '["/repo","ses_1"]']]);
+});
+
+test('answers the page\'s dialog from the dock, an empty prompt answer included', async (context) => {
+  const fixture = await startFixture();
+  context.after(() => fixture.service.close());
+  const post = (body) => fetch(`${fixture.origin}/browser/dialog`, { method: 'POST', headers: authorization, body: JSON.stringify(body) });
+
+  const statuses = [
+    (await post({ accept: true, text: '', generation: 1 })).status,
+    (await post({ accept: false, generation: 1 })).status,
+    (await post({ accept: 'yes', generation: 1 })).status,
+    (await post({ accept: true, text: 42, generation: 1 })).status,
+  ];
+
+  assert.deepEqual(statuses, [200, 200, 400, 400]);
+  assert.deepEqual(fixture.runtime.calls, [['dialog', true, '', 1], ['dialog', false, undefined, 1]]);
 });
 
 test('starts and checks the handback wait over the waits wire', async (context) => {

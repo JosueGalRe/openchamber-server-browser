@@ -249,6 +249,32 @@ consoleList.setAttribute('role', 'log');
 consoleList.setAttribute('aria-label', 'Errors and warnings since this page loaded');
 consolePanel.append(consoleHeader, consoleList);
 
+// Headless Chrome draws no alert, confirm, or prompt, and the page waits for
+// an answer, so the dock asks it.
+const dialogMessage = document.createElement('span');
+dialogMessage.className = 'dialog-message';
+const dialogInput = document.createElement('input');
+dialogInput.type = 'text';
+dialogInput.className = 'dialog-input';
+dialogInput.autocomplete = 'off';
+dialogInput.setAttribute('aria-label', 'Answer');
+const dialogButton = (label) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'dialog-button';
+  button.textContent = label;
+  return button;
+};
+const dialogCancel = dialogButton('Cancel');
+const dialogAccept = dialogButton('OK');
+const dialogRow = document.createElement('div');
+dialogRow.className = 'row dialog-row';
+dialogRow.hidden = true;
+dialogRow.setAttribute('role', 'alertdialog');
+dialogRow.setAttribute('aria-label', 'The page asks');
+dialogRow.append(dialogMessage, dialogInput, dialogCancel, dialogAccept);
+let shownDialog = null;
+
 let consoleSignature = '';
 const renderConsole = () => {
   root.classList.toggle('console-open', consoleOpen);
@@ -405,7 +431,7 @@ tabStrip.append(scopeSelect, divider(), pageTabs, newTab, status, chatButton);
 const navigationRow = document.createElement('div');
 navigationRow.className = 'row navigation-row';
 navigationRow.append(back, forward, reload, omnibox, customSize, divider(), viewportGroup, divider(), devtoolsToggle, selectCompatibility, keyboardToggle);
-root.append(tabStrip, navigationRow, consolePanel);
+root.append(tabStrip, navigationRow, dialogRow, consolePanel);
 document.body.append(typingField);
 
 // The dock asks for the height its rows take, which grows when a narrow panel
@@ -414,7 +440,7 @@ let requestedHeight = null;
 const syncHeight = () => {
   // A hidden frame has no layout to measure.
   if (!root.clientWidth) return;
-  const height = Math.ceil(navigationRow.getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
+  const height = Math.ceil((dialogRow.hidden ? navigationRow : dialogRow).getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
   if (height === requestedHeight) return;
   requestedHeight = height;
   void host.setHeight(height).catch(() => { requestedHeight = null; });
@@ -523,6 +549,19 @@ const render = () => {
   problems.title = problemsLabel;
   problems.setAttribute('aria-label', problemsLabel);
   renderConsole();
+
+  const dialog = selected?.dialog ?? null;
+  dialogRow.hidden = !dialog;
+  const dialogSignature = JSON.stringify(dialog);
+  if (dialog && dialogSignature !== shownDialog) {
+    dialogMessage.textContent = dialog.message || 'The page asks you to confirm';
+    dialogMessage.title = dialog.message;
+    dialogInput.hidden = dialog.type !== 'prompt';
+    dialogInput.value = dialog.defaultPrompt;
+    dialogCancel.hidden = dialog.type === 'alert';
+  }
+  shownDialog = dialog ? dialogSignature : null;
+  dialogAccept.disabled = dialogCancel.disabled = dialogInput.disabled = requestPending || !usable;
 
   const viewport = selected?.viewport ?? null;
   const choice = viewportChoice(viewport);
@@ -705,6 +744,20 @@ const followChat = () => {
     render();
   });
 };
+
+const answerDialog = (accept) => {
+  if (!state || dialogRow.hidden) return;
+  const text = accept && !dialogInput.hidden ? { text: dialogInput.value } : {};
+  void request('/browser/dialog', { accept, ...text, generation: state.generation });
+};
+dialogAccept.addEventListener('click', () => answerDialog(true));
+dialogCancel.addEventListener('click', () => answerDialog(false));
+// Frames have no forms, so Enter and Escape answer by hand.
+dialogInput.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  answerDialog(event.key === 'Enter');
+});
 
 chatButton.addEventListener('click', () => {
   const chat = currentChat();
@@ -962,6 +1015,7 @@ host.onReady((context) => {
   const rows = new ResizeObserver(syncHeight);
   rows.observe(tabStrip);
   rows.observe(navigationRow);
+  rows.observe(dialogRow);
   void refresh();
   window.setInterval(() => { void refresh(); }, 1_000);
 });

@@ -282,6 +282,7 @@ export const createBrowserManager = ({
           agentActive: entry.runtime.agentActive === true,
           chromePid: entry.runtime.chromePid ?? null,
           handbacks: entry.handbacks,
+          dialog: entry.runtime.dialog ?? null,
         })),
       };
     },
@@ -358,6 +359,15 @@ export const createBrowserManager = ({
         touch(entry);
         await entry.runtime.configureViewport({ mode, source: 'viewer', width, height, mobile });
       });
+    },
+    // Out of the queue: the viewer's input that opened the dialog waits in it
+    // until the dialog is answered.
+    answerDialog(accept, promptText, expectedGeneration, access) {
+      requireDockAccess(access);
+      requireGeneration(expectedGeneration);
+      const entry = requireSelected();
+      touch(entry);
+      return entry.runtime.answerDialog(accept, promptText);
     },
     setViewerTheme(theme) {
       viewerTheme = theme;

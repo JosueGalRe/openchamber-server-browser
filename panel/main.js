@@ -2191,6 +2191,29 @@ ${GUEST_UI_LOOK_CSS}`;
   consoleList.setAttribute("role", "log");
   consoleList.setAttribute("aria-label", "Errors and warnings since this page loaded");
   consolePanel.append(consoleHeader, consoleList);
+  var dialogMessage = document.createElement("span");
+  dialogMessage.className = "dialog-message";
+  var dialogInput = document.createElement("input");
+  dialogInput.type = "text";
+  dialogInput.className = "dialog-input";
+  dialogInput.autocomplete = "off";
+  dialogInput.setAttribute("aria-label", "Answer");
+  var dialogButton = (label) => {
+    const button2 = document.createElement("button");
+    button2.type = "button";
+    button2.className = "dialog-button";
+    button2.textContent = label;
+    return button2;
+  };
+  var dialogCancel = dialogButton("Cancel");
+  var dialogAccept = dialogButton("OK");
+  var dialogRow = document.createElement("div");
+  dialogRow.className = "row dialog-row";
+  dialogRow.hidden = true;
+  dialogRow.setAttribute("role", "alertdialog");
+  dialogRow.setAttribute("aria-label", "The page asks");
+  dialogRow.append(dialogMessage, dialogInput, dialogCancel, dialogAccept);
+  var shownDialog = null;
   var consoleSignature = "";
   var renderConsole = () => {
     root.classList.toggle("console-open", consoleOpen);
@@ -2328,12 +2351,12 @@ ${tab.url}`;
   var navigationRow = document.createElement("div");
   navigationRow.className = "row navigation-row";
   navigationRow.append(back, forward, reload, omnibox, customSize, divider(), viewportGroup, divider(), devtoolsToggle, selectCompatibility, keyboardToggle);
-  root.append(tabStrip, navigationRow, consolePanel);
+  root.append(tabStrip, navigationRow, dialogRow, consolePanel);
   document.body.append(typingField);
   var requestedHeight = null;
   var syncHeight = () => {
     if (!root.clientWidth) return;
-    const height = Math.ceil(navigationRow.getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
+    const height = Math.ceil((dialogRow.hidden ? navigationRow : dialogRow).getBoundingClientRect().bottom) + (consoleOpen ? CONSOLE_HEIGHT : 0);
     if (height === requestedHeight) return;
     requestedHeight = height;
     void host.setHeight(height).catch(() => {
@@ -2425,6 +2448,18 @@ ${tab.url}`;
     problems.title = problemsLabel;
     problems.setAttribute("aria-label", problemsLabel);
     renderConsole();
+    const dialog = selected?.dialog ?? null;
+    dialogRow.hidden = !dialog;
+    const dialogSignature = JSON.stringify(dialog);
+    if (dialog && dialogSignature !== shownDialog) {
+      dialogMessage.textContent = dialog.message || "The page asks you to confirm";
+      dialogMessage.title = dialog.message;
+      dialogInput.hidden = dialog.type !== "prompt";
+      dialogInput.value = dialog.defaultPrompt;
+      dialogCancel.hidden = dialog.type === "alert";
+    }
+    shownDialog = dialog ? dialogSignature : null;
+    dialogAccept.disabled = dialogCancel.disabled = dialogInput.disabled = requestPending || !usable;
     const viewport = selected?.viewport ?? null;
     const choice = viewportChoice(viewport);
     currentCustomOption.textContent = choice === "custom" ? `Custom ${viewport.width} \xD7 ${viewport.height}` : "";
@@ -2588,6 +2623,18 @@ ${tab.url}`;
       render();
     });
   };
+  var answerDialog = (accept) => {
+    if (!state || dialogRow.hidden) return;
+    const text = accept && !dialogInput.hidden ? { text: dialogInput.value } : {};
+    void request("/browser/dialog", { accept, ...text, generation: state.generation });
+  };
+  dialogAccept.addEventListener("click", () => answerDialog(true));
+  dialogCancel.addEventListener("click", () => answerDialog(false));
+  dialogInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    answerDialog(event.key === "Enter");
+  });
   chatButton.addEventListener("click", () => {
     const chat = currentChat();
     if (!state || !chat) return;
@@ -2802,6 +2849,7 @@ ${tab.url}`;
     const rows = new ResizeObserver(syncHeight);
     rows.observe(tabStrip);
     rows.observe(navigationRow);
+    rows.observe(dialogRow);
     void refresh();
     window.setInterval(() => {
       void refresh();

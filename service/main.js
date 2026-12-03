@@ -4946,7 +4946,8 @@ var createBrowserManager = ({
           problems: entry.runtime.problemCounts ?? { errors: 0, warnings: 0 },
           agentActive: entry.runtime.agentActive === true,
           chromePid: entry.runtime.chromePid ?? null,
-          handbacks: entry.handbacks
+          handbacks: entry.handbacks,
+          dialog: entry.runtime.dialog ?? null
         }))
       };
     },
@@ -5023,6 +5024,15 @@ var createBrowserManager = ({
         touch(entry);
         await entry.runtime.configureViewport({ mode, source: "viewer", width, height, mobile });
       });
+    },
+    // Out of the queue: the viewer's input that opened the dialog waits in it
+    // until the dialog is answered.
+    answerDialog(accept, promptText, expectedGeneration, access) {
+      requireDockAccess(access);
+      requireGeneration(expectedGeneration);
+      const entry = requireSelected();
+      touch(entry);
+      return entry.runtime.answerDialog(accept, promptText);
     },
     setViewerTheme(theme) {
       viewerTheme = theme;
@@ -7666,7 +7676,9 @@ var createTab = (targetId, sessionId, openerId) => ({
   navigationTimer: null,
   problems: [],
   compatibility: null,
-  lastActive: 0
+  lastActive: 0,
+  // An alert, confirm, or prompt waiting for the viewer's answer in the dock.
+  dialog: null
 });
 var isScopePage = (info, contextId) => info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
 var createBrowserRuntime = ({
@@ -7748,6 +7760,9 @@ var createBrowserRuntime = ({
     },
     get canGoForward() {
       return activeTab()?.canGoForward === true;
+    },
+    get dialog() {
+      return activeTab()?.dialog ?? null;
     },
     get tabs() {
       return Array.from(tabs.values(), (current) => ({
@@ -7921,6 +7936,24 @@ var createBrowserRuntime = ({
       if (current) removeTab(current.targetId);
     }
   };
+  let actionDialogs = null;
+  const answerDialog = (current, accept, promptText) => {
+    current.dialog = null;
+    return cdp.sendSession(current.sessionId, "Page.handleJavaScriptDialog", { accept, ...promptText === void 0 ? {} : { promptText } });
+  };
+  const answerForAgent = (current) => {
+    const { type, message } = current.dialog;
+    const accept = type === "alert" || type === "beforeunload";
+    actionDialogs?.push({ type, message, answer: accept ? "accepted" : "dismissed" });
+    void answerDialog(current, accept).catch(() => {
+    });
+  };
+  const openDialog = (current, { type, message, defaultPrompt }) => {
+    current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
+    if (type === "beforeunload") void answerDialog(current, true).catch(() => {
+    });
+    else if (runtime.agentActive) answerForAgent(current);
+  };
   const handleEvent = (event) => {
     if (!event.sessionId) {
       handleTargetEvent(event);
@@ -7954,6 +7987,8 @@ var createBrowserRuntime = ({
       void refreshNavigation(current);
     }
     if (event.method === "Page.screencastFrame") scheduleNavigationRefresh(current);
+    if (event.method === "Page.javascriptDialogOpening") openDialog(current, event.params);
+    if (event.method === "Page.javascriptDialogClosed") current.dialog = null;
     if (event.method === "Runtime.bindingCalled" && event.params.name === MENU_BINDING) {
       contextMenu.handleBinding(current.sessionId, event.params);
     }
@@ -8236,16 +8271,25 @@ var createBrowserRuntime = ({
       }
       await contextMenu.close();
       runtime.agentActive = true;
+      const dialogs = [];
+      actionDialogs = dialogs;
+      for (const current of tabs.values()) if (current.dialog) answerForAgent(current);
       try {
         const data = await execute(action, parameters, signal);
         await (tabs.get(data?.tabId ?? parameters?.tabId ?? lastUsedTargetId) ?? activeTab())?.compatibility.whenIdle();
-        return data;
+        return dialogs.length > 0 ? { ...data, dialogs } : data;
       } finally {
         runtime.agentActive = false;
+        actionDialogs = null;
       }
     });
     actionQueue = operation;
     return operation;
+  };
+  runtime.answerDialog = async (accept, promptText) => {
+    const current = activeTab();
+    if (!current?.dialog) throw new Error("The page has no dialog open");
+    await answerDialog(current, accept, current.dialog.type === "prompt" && accept ? promptText ?? "" : void 0);
   };
   runtime.surfaceFrame = (request) => surface.frame(request);
   runtime.surfaceInput = (events, theme) => surface.input(events, theme);
@@ -8982,6 +9026,20 @@ var createService = ({ runtime, token, port = 0 }) => {
       if (typeof body?.open !== "boolean" || generation === null) return text(response, 400, "open and generation are required\n");
       try {
         await runtime.setDevTools(body.open, generation, access);
+        return json(response, 200, runtime.state(access));
+      } catch (error) {
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/browser/dialog") {
+      const body = await readObjectBody(request);
+      const generation = generationProperty(body);
+      const answer = body?.text === void 0 || typeof body.text === "string" ? body?.text : null;
+      if (typeof body?.accept !== "boolean" || generation === null || answer === null) {
+        return text(response, 400, "accept and generation are required, and text is a string\n");
+      }
+      try {
+        await runtime.answerDialog(body.accept, answer, generation, access);
         return json(response, 200, runtime.state(access));
       } catch (error) {
         return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });

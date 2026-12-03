@@ -409,6 +409,21 @@ export const createService = ({ runtime, token, port = 0 }) => {
       }
     }
 
+    if (request.method === 'POST' && url.pathname === '/browser/dialog') {
+      const body = await readObjectBody(request);
+      const generation = generationProperty(body);
+      const answer = body?.text === undefined || typeof body.text === 'string' ? body?.text : null;
+      if (typeof body?.accept !== 'boolean' || generation === null || answer === null) {
+        return text(response, 400, 'accept and generation are required, and text is a string\n');
+      }
+      try {
+        await runtime.answerDialog(body.accept, answer, generation, access);
+        return json(response, 200, runtime.state(access));
+      } catch (error) {
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+      }
+    }
+
     if (request.method === 'POST' && url.pathname === '/browser/select-compatibility') {
       const body = await readObjectBody(request);
       const generation = generationProperty(body);
