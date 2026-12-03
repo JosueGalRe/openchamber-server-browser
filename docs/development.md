@@ -49,7 +49,7 @@ The automated suite runs real Chrome where it can.
 | Covers | Checks |
 | --- | --- |
 | The service | Authentication and protocol validation, private-address policy, origin grants and discovery, and cancellation. |
-| Browser actions and shared input | Every action and shared input against real pages: keyboard layouts, dragging, multi-click selection, copying, the viewer menu, tabs and popups, loading state, viewports at the viewer's pixel ratio, and crash recovery. |
+| Browser actions and shared input | Every action and shared input against real pages: keyboard layouts, dragging, multi-click selection, trusted and covered clicks, copying, the viewer menu, tabs and popups, loading state, viewports at the viewer's pixel ratio, and crash recovery. |
 | Scopes and guards | Temporary-profile cleanup, scope isolation, fail-closed unknown context, stale-frame and generation guards, and the scope bound. |
 | Inspection | The inspector, and DevTools through their relay and policy. |
 

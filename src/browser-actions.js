@@ -41,6 +41,16 @@ const runPageScript = async (page, expression, signal) => {
   return data;
 };
 
+// A press and release like a user's, so pages that check isTrusted or listen
+// for pointer events respond, and popups count as user-opened.
+const clickAt = async (page, x, y, signal) => {
+  for (const [type, buttons] of [['mouseMoved', 0], ['mousePressed', 1], ['mouseReleased', 0]]) {
+    await withAbort(signal, page.cdp.sendSession(page.sessionId, 'Input.dispatchMouseEvent', {
+      type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1,
+    }));
+  }
+};
+
 const readPageInfo = async (page, signal) => {
   const value = await evaluate(page, '({ url: String(location.href), title: String(document.title || "") })', signal);
   return {
@@ -149,7 +159,11 @@ export const createBrowserActions = (runtime) => async (action, parameters, sign
       tabs: runtime.tabs.map(({ id, title, url, active }) => ({ id, title, url, active })),
     };
   }
-  if (action === 'browser.click') return runPageScript(page, buildClickScript(parameters), signal);
+  if (action === 'browser.click') {
+    const { x, y, ...data } = await runPageScript(page, buildClickScript(parameters), signal);
+    await clickAt(page, x, y, signal);
+    return data;
+  }
   if (action === 'browser.type') return runPageScript(page, buildTypeScript(parameters), signal);
   if (action === 'browser.select') return runPageScript(page, buildSelectScript(parameters), signal);
   if (action === 'browser.scroll') return runPageScript(page, buildScrollScript(parameters), signal);

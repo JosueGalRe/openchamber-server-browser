@@ -177,9 +177,39 @@ export const buildClickScript = ({ selector, text }) => wrapPageScript(`
     if (!target) return { ok: false, error: 'No clickable element has the label ' + labelText };
   }
   if (target.disabled === true) return { ok: false, error: 'Element is disabled' };
+  if (target instanceof HTMLSelectElement) return { ok: false, error: 'Use browser.select to choose an option of a native select' };
   target.scrollIntoView({ block: 'center', inline: 'center' });
-  target.click();
-  return { ok: true, clicked: cssPath(target), label: label(target), url: String(location.href) };
+  // The service clicks with real input where the element shows, so it waits
+  // for the element to stop moving. A hidden tab paints no frames; the timer
+  // stands in for them.
+  var nextFrame = function () {
+    return new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); setTimeout(resolve, 50); });
+  };
+  var box = function () { var r = target.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); };
+  return (async function () {
+    var previous = box();
+    for (var attempt = 0; ; attempt += 1) {
+      await nextFrame();
+      var current = box();
+      if (current === previous) break;
+      if (attempt === 9) return { ok: false, error: 'The element is still moving' };
+      previous = current;
+    }
+    var rect = target.getBoundingClientRect();
+    var left = Math.max(rect.left, 0), right = Math.min(rect.right, innerWidth);
+    var top = Math.max(rect.top, 0), bottom = Math.min(rect.bottom, innerHeight);
+    if (right <= left || bottom <= top || getComputedStyle(target).visibility === 'hidden') {
+      return { ok: false, error: 'The element is not visible' };
+    }
+    var x = (left + right) / 2, y = (top + bottom) / 2;
+    var hit = document.elementFromPoint(x, y);
+    var hitLabel = hit && hit.closest('label');
+    if (!hit || !(hit === target || target.contains(hit) || (hitLabel && hitLabel.control === target))) {
+      var cover = hit ? cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+      return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+    }
+    return { ok: true, x: x, y: y, clicked: cssPath(target), label: label(target), url: String(location.href) };
+  })();
 `);
 
 export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`

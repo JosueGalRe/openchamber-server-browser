@@ -181,6 +181,15 @@ const startWebFixture = async () => {
       `, 'Keys'));
       return;
     }
+    if (request.url === '/trusted') {
+      response.end(html(`
+        <button id="surface" onclick="document.querySelector('#output').textContent = 'trusted ' + event.isTrusted">Trusted</button>
+        <button id="mark" onclick="document.querySelector('#output').textContent = 'clicked through'">Covered</button>
+        <div id="banner" style="position:absolute; left:0; top:100px; width:400px; height:80px; background:#fff">Cookie banner</div>
+        <div id="output">Waiting</div>
+      `, 'Trusted'));
+      return;
+    }
     response.end(html(`
       <button id="surface" onclick="this.textContent='Surface clicked'">Surface</button>
       <input id="name" aria-label="Name" value="initial">
@@ -266,6 +275,24 @@ test('runs every browser action and the shared surface against real Chrome', { s
   );
   runtime.surfaceControl('agent');
   assert.match((await runtime.perform('browser.snapshot', {})).text, /Browser fixture/);
+});
+
+test('clicks like a user, and refuses an element something else covers', { skip: chromePath ? false : 'Chrome is unavailable' }, async (context) => {
+  const web = await startWebFixture();
+  context.after(() => close(web.server));
+  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
+  context.after(() => runtime.close());
+  await runtime.perform('browser.open', { url: `${web.origin}/trusted` });
+
+  const clicked = await runtime.perform('browser.click', { selector: '#surface' });
+  const trusted = await runtime.perform('browser.snapshot', {});
+  await assert.rejects(runtime.perform('browser.click', { selector: '#mark' }), /covered by #banner \("Cookie banner"\)/);
+  const after = await runtime.perform('browser.snapshot', {});
+
+  assert.equal(clicked.clicked, '#surface');
+  assert.equal('x' in clicked, false);
+  assert.match(trusted.text, /trusted true/);
+  assert.doesNotMatch(after.text, /clicked through/);
 });
 
 test('removes the temporary Chrome profile on shutdown', { skip: chromePath ? false : 'Chrome is unavailable' }, async () => {
