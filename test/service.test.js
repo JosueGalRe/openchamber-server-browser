@@ -114,6 +114,24 @@ test('answers the Work Status section and closes the browser its button names', 
   assert.deepEqual(elsewhere.rows.map((row) => row.id), ['none']);
 });
 
+test('closes the browser of a chat that was archived or deleted, and only that one', async (context) => {
+  const fixture = await startFixture();
+  context.after(() => fixture.service.close());
+  const event = (type, id) => fetch(`${fixture.origin}/session-events`, {
+    method: 'POST', headers: authorization,
+    body: JSON.stringify({ v: 1, requestId: `${type}-${id}`, event: { id: 'evt_1', type, at: 1, session: { id, parentId: null }, project: { directory: '/repo' }, linked: [] } }),
+  });
+
+  const other = await event('session-archived', 'ses_other');
+  const archived = await event('session-archived', 'ses_1');
+  const deleted = await event('session-deleted', 'ses_1');
+  const invalid = await fetch(`${fixture.origin}/session-events`, { method: 'POST', headers: authorization, body: '{}' });
+
+  assert.deepEqual([other.status, archived.status, deleted.status, invalid.status], [200, 200, 200, 400]);
+  assert.deepEqual(await archived.json(), { ok: true });
+  assert.deepEqual(fixture.runtime.calls, [['close-scope', '["/repo","ses_1"]'], ['close-scope', '["/repo","ses_1"]']]);
+});
+
 test('starts and checks the handback wait over the waits wire', async (context) => {
   const fixture = await startFixture();
   context.after(() => fixture.service.close());

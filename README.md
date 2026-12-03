@@ -13,13 +13,13 @@ A real Chrome that runs on your OpenChamber server, shared by you and your agent
 - **Browse yourself** with tabs, an address bar, back, forward, reload, and phone, tablet, or desktop sizes.
 - **Debug with Chrome DevTools**: Elements, Console, Network, and the rest, for the page you are looking at.
 - **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins.
-- **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. This needs OpenChamber 2.5.2 or newer.
+- **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. A chat's browser also closes when you archive or delete the chat.
 - **Use it from your phone** in OpenChamber's mobile app or a phone's browser. This needs OpenChamber 2.7.1 or newer.
 - **See which chats have a browser** from a mark on their row in the sidebar; clicking it opens that chat with its browser. This needs OpenChamber 2.7.1 or newer, on web and desktop.
 
 ## Requirements
 
-- OpenChamber 2.0.1 or newer.
+- OpenChamber 2.7.0 or newer.
 - Google Chrome or Chromium installed on the machine where OpenChamber runs. That is the server, which is your own computer only if OpenChamber runs there.
 
 ## Install

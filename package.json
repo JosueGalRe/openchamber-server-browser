@@ -12,7 +12,7 @@
   "openchamber": {
     "apiVersion": 1,
     "engines": {
-      "openchamber": ">=2.0.1"
+      "openchamber": ">=2.7.0"
     },
     "contributes": {
       "panel": {
@@ -38,6 +38,12 @@
         "height": 28
       },
       "marks": true,
+      "sessionEvents": {
+        "events": [
+          "session-archived",
+          "session-deleted"
+        ]
+      },
       "waits": [
         {
           "id": "handback",

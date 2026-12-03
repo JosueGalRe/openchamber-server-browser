@@ -36,6 +36,7 @@ Each authoritative `{ directory, sessionId }` pair gets its own Chrome process a
 
 - **At most four scopes.** At the limit, the scope unused for longest makes room once it has been idle for a minute. If every scope was active in the last minute, the new chat's action fails with an explanation.
 - **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it. That removes its profile and sign-ins.
+- **Archived and deleted chats.** Archiving or deleting a chat closes its browser at once. OpenChamber sends only those two events, with no chat content.
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
 - **Stopping.** Stopping or restarting the service stops every Chrome first and then removes its profiles, within the five seconds OpenChamber waits before killing the service. OpenChamber stops an unattended browser provider after ten minutes without actions; an open panel keeps it running.
 - **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart.
@@ -79,7 +80,7 @@ From OpenChamber 2.7.1 the phone shows the panel, with the picture, as a workspa
   - Drawing at the display's ratio needs a Chrome that can emulate its headless screen (`Emulation.updateScreen`); an older one stays at 1x. Pages then see your `devicePixelRatio`, while their `screen` size and layout stay the same.
 - **Keyboard and pointer.**
   - Text entry works with Enter, editing and navigation keys, select-all, and AltGr/Option characters.
-  - Pages see the `keyCode` your browser computed for your layout on OpenChamber 2.6.0 and later, and the US key position's code before that.
+  - Pages see the `keyCode` your browser computed for your layout.
   - Dragging selects text and moves sliders.
   - Double and triple clicks select a word and a line; the service counts quick presses itself because hosts send no click count.
 - **Clipboard.** Ctrl/Cmd+C copies the page selection, including inside open shadow roots and same-origin frames, but never a password field. Pasting types the pasted text.
@@ -110,7 +111,7 @@ The dock's error and warning count opens a list of the visible tab's latest 50 e
 
 ## Work Status
 
-From OpenChamber 2.5.2, a chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
+A chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
 - **Chrome**: the memory of every server browser, across all projects, with a chart of the last half hour.
 - **One line per browser in the project**:
   - the visible tab's title;
@@ -134,8 +135,8 @@ How it behaves:
 From OpenChamber 2.7.1, every chat with a server browser shows a computer icon on its row in the sidebar, "A browser is open for this chat". Clicking it opens that chat and the panel, which brings its browser into view.
 
 - **Lifetime.** The service sets the mark when the chat's browser starts and clears it when the browser closes, expires, or crashes. OpenChamber drops every mark when the service stops, and the browsers stop with it.
-- **Approval.** Marks are a capability of their own, "Show marks in the sidebar", and so is the handback wait, listed under waking sessions. OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds them, approve it in Settings → Extensions before the agent can use the browser.
-- **Where.** VS Code and the phone show no marks. OpenChamber 2.0.1 to 2.7.0 ignore the manifest key. Before 2.7.0 the service has no way to call back; 2.7.0 refuses its first call and the service stops asking.
+- **Approval.** Marks are a capability of their own, "Show marks in the sidebar". So is the handback wait, listed under waking sessions, and the dialog lists the archived and deleted chat events under the service. OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds them, approve it in Settings → Extensions before the agent can use the browser.
+- **Where.** VS Code and the phone show no marks. OpenChamber 2.7.0 ignores the manifest key and refuses the service's first call, after which the service stops asking.
 
 ## Native select menus
 

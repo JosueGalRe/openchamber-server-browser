@@ -30,7 +30,7 @@ export const startService = async ({
   const config = loadConfig({ entryUrl: import.meta.url, configPath });
   // One scanner serves every scope; it caches the listener table briefly.
   const devServers = config.discoverDevServers ? createDevServerScanner() : null;
-  // Hosts before 2.7.0 start services without a way to call back.
+  // Outside OpenChamber, as in tests, there is no host to call back.
   const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
   const browserRuntime = runtime ?? createBrowserManager({
     createRuntime: () => createBrowserRuntime({ ...config, devServers }),

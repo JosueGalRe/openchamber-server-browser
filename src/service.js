@@ -19,10 +19,12 @@ import {
   SURFACE_TITLE_MAX,
   SURFACE_VIEWER_CONTROLS_HEADER,
   SURFACE_VIEWER_HEADER,
+  SESSION_EVENTS_PATH,
   SURFACE_WIDTH_HEADER,
   WAITS_CHECK_PATH,
   WAITS_START_PATH,
   readBrowserProviderRequest,
+  readSessionEventRequest,
   readSurfaceControlNotice,
   readSurfaceInputBatch,
   readSurfaceResizeRequest,
@@ -229,6 +231,19 @@ export const createService = ({ runtime, token, port = 0 }) => {
       } catch (error) {
         return json(response, 200, { ok: false, error: errorMessage(error) });
       }
+    }
+    // An archived or deleted chat no longer needs its browser. Answered at once:
+    // OpenChamber sends one event at a time and Chrome takes a moment to stop.
+    if (request.method === 'POST' && url.pathname === SESSION_EVENTS_PATH) {
+      const parsed = readSessionEventRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid session event\n');
+      const { type, session } = parsed.event;
+      if (type === 'session-archived' || type === 'session-deleted') {
+        for (const scope of runtime.state().scopes.filter((candidate) => candidate.sessionId === session.id)) {
+          void runtime.closeScope(scope.id).catch(() => {});
+        }
+      }
+      return json(response, 200, { ok: true });
     }
     if (request.method === 'POST' && url.pathname === WAITS_START_PATH) {
       const parsed = readWaitStartRequest(await readBody(request));
