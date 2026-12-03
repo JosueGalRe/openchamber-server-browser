@@ -64,7 +64,7 @@
     "package": "node scripts/package.mjs"
   },
   "dependencies": {
-    "@openchamber/sdk": "2.6.0",
+    "@openchamber/sdk": "2.8.2",
     "ws": "8.18.3"
   },
   "devDependencies": {

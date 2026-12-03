@@ -48,7 +48,7 @@ Missing functionality is not automatically a limitation of the SDK. This table s
 
 ## What we still need from the SDK
 
-This assessment is based on the [service contracts in OpenChamber 2.6.0](https://github.com/openchamber/openchamber/blob/v2.6.0/packages/sdk/GUEST_SERVICES.md). The SDK already provides:
+This assessment is based on the [service contracts in OpenChamber 2.8.2](https://github.com/openchamber/openchamber/blob/v2.8.2/packages/sdk/GUEST_SERVICES.md). The SDK already provides:
 - unattended browser-provider actions;
 - authoritative project/chat context;
 - a shared image/input viewer with host-owned control;
@@ -66,7 +66,7 @@ Open questions for upstream:
 
 | Need | What needs clarification or support | Evidence that would close the question |
 | --- | --- | --- |
-| Supported runtime behavior | The extension uses the released SDK 2.6.0. Linux and macOS web hosts and the macOS desktop app have been exercised. | Validation on every runtime and transport we advertise. |
+| Supported runtime behavior | The extension uses the released SDK 2.8.2. Linux and macOS web hosts and the macOS desktop app have been exercised. | Validation on every runtime and transport we advertise. |
 | The tab an action without `tabId` uses | Since 2.5.0, the tool tells agents that such an action uses the tab they last used, else the user's open tab. The provider contract still says the tab the user sees. This extension follows the tool. | Upstream aligns the provider contract with the tool. |
 
 Chrome target tracking, browser actions, input handling, clipboard behavior, proxy cleanup, and regression tests belong in the extension. Before any upstream request, prepare:
