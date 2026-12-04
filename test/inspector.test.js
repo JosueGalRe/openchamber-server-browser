@@ -24,7 +24,8 @@ test('serves captured rows after a cursor within batch limits and ends idle or r
   const { captureId } = await inspector.start(tab);
   assert.deepEqual(sent, [['s1', 'Network.enable']]);
 
-  // When the page logs 40 messages and makes a request, then polling pages through them in order.
+  // When the page logs 40 messages and makes a request, then polling pages through them in order,
+  // including a message stamped by a Chrome clock that runs behind the service's.
   for (let index = 0; index < 40; index += 1) {
     inspector.event('s1', 'Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: `line ${index}` }], timestamp: Date.now() + 1 });
   }
@@ -33,11 +34,13 @@ test('serves captured rows after a cursor within batch limits and ends idle or r
     request: { method: 'GET', url: 'https://example.test/api?token=abc', headers: {} },
   });
   inspector.event('s2', 'Runtime.consoleAPICalled', { type: 'log', args: [{ type: 'string', value: 'other tab' }], timestamp: Date.now() + 1 });
+  inspector.event('s1', 'Runtime.consoleAPICalled', { type: 'error', args: [{ type: 'string', value: 'Chrome clock behind' }], timestamp: Date.now() - 60_000 });
   const first = inspector.events(captureId, 0);
   const second = inspector.events(captureId, first.cursor);
   assert.equal(first.console.length, 32);
   assert.equal(first.more, true);
-  assert.equal(second.console.length, 8);
+  assert.equal(second.console.length, 9);
+  assert.equal(second.console.at(-1).text, 'Chrome clock behind');
   assert.equal(second.network[0].url, 'https://example.test/api?token=%5BREDACTED%5D');
   assert.equal(second.more, false);
   assert.deepEqual(inspector.events(captureId, second.cursor).console, []);

@@ -4331,7 +4331,7 @@ var withDeadline = (operation) => new Promise((resolve) => {
   timer.unref?.();
   operation.then((value) => resolve({ value }), (error) => resolve({ error })).finally(() => clearTimeout(timer));
 });
-var createCapture = ({ captureId, tab, startedAt }) => {
+var createCapture = ({ captureId, tab }) => {
   const consoleRows = /* @__PURE__ */ new Map();
   const networkRows = /* @__PURE__ */ new Map();
   const activeRequests = /* @__PURE__ */ new Map();
@@ -4389,7 +4389,6 @@ var createCapture = ({ captureId, tab, startedAt }) => {
   };
   const event = (method, params) => {
     if (method === "Runtime.consoleAPICalled" || method === "Runtime.exceptionThrown") {
-      if (Number.isFinite(params?.timestamp) && params.timestamp < startedAt) return;
       const row = formatConsoleEvent(method, params, `${captureId}:c${++nextId}`);
       if (!row) return;
       store(consoleRows, { row });
@@ -4524,7 +4523,7 @@ var createInspector = ({ send }) => {
   return {
     async start(tab) {
       if (!tab) throw new InspectorError("UNAVAILABLE");
-      const capture = createCapture({ captureId: crypto.randomUUID(), tab, startedAt: Date.now() });
+      const capture = createCapture({ captureId: crypto.randomUUID(), tab });
       capture.navigationRevision = 0;
       capture.evaluating = false;
       capture.reading = false;
