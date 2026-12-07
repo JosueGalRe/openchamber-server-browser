@@ -1,5 +1,5 @@
-// The chat's Work Status section. Hosts from OpenChamber 2.5.2 poll
-// `GET /status` and draw these rows themselves; a button posts `{ id }` back.
+// The chat's Work Status section. OpenChamber polls
+// `GET /status` and draws these rows itself; a button posts `{ id }` back.
 import { spawn as spawnProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';

@@ -19,13 +19,20 @@ import {
   SURFACE_TITLE_MAX,
   SURFACE_VIEWER_CONTROLS_HEADER,
   SURFACE_VIEWER_HEADER,
+  SESSION_EVENTS_PATH,
   SURFACE_WIDTH_HEADER,
+  WAITS_CHECK_PATH,
+  WAITS_START_PATH,
   readBrowserProviderRequest,
+  readSessionEventRequest,
   readSurfaceControlNotice,
   readSurfaceInputBatch,
   readSurfaceResizeRequest,
+  readWaitCheckRequest,
+  readWaitStartRequest,
 } from '@openchamber/sdk';
 import { readMenuTheme } from './context-menu.js';
+import { checkHandbackWait, startHandbackWait } from './handback-wait.js';
 import { InspectorError } from './inspector.js';
 import { createStatusSection } from './status-section.js';
 import { MAX_VIEWPORT_DIMENSION } from './viewports.js';
@@ -125,7 +132,7 @@ const readViewportRequest = (value) => {
 
 const dockErrorStatus = (error) => {
   const message = errorMessage(error);
-  if (/surface is idle|browser view changed/i.test(message)) return 409;
+  if (/surface is idle|browser view changed|answer to its dialog/i.test(message)) return 409;
   if (/no browser scope|no longer exists|no longer open/i.test(message)) return 404;
   return 400;
 };
@@ -133,6 +140,7 @@ const dockErrorStatus = (error) => {
 const INSPECTOR_STATUS = Object.freeze({
   UNAVAILABLE: 409,
   AGENT_ACTIVE: 409,
+  DIALOG_OPEN: 409,
   INVALID_REQUEST: 400,
   CAPTURE_GONE: 410,
   REQUEST_GONE: 410,
@@ -224,6 +232,29 @@ export const createService = ({ runtime, token, port = 0 }) => {
       } catch (error) {
         return json(response, 200, { ok: false, error: errorMessage(error) });
       }
+    }
+    // An archived or deleted chat no longer needs its browser. Answered at once:
+    // OpenChamber sends one event at a time and Chrome takes a moment to stop.
+    if (request.method === 'POST' && url.pathname === SESSION_EVENTS_PATH) {
+      const parsed = readSessionEventRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid session event\n');
+      const { type, session } = parsed.event;
+      if (type === 'session-archived' || type === 'session-deleted') {
+        for (const scope of runtime.state().scopes.filter((candidate) => candidate.sessionId === session.id)) {
+          void runtime.closeScope(scope.id).catch(() => {});
+        }
+      }
+      return json(response, 200, { ok: true });
+    }
+    if (request.method === 'POST' && url.pathname === WAITS_START_PATH) {
+      const parsed = readWaitStartRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid wait start request\n');
+      return json(response, 200, startHandbackWait(runtime, parsed.wait));
+    }
+    if (request.method === 'POST' && url.pathname === WAITS_CHECK_PATH) {
+      const parsed = readWaitCheckRequest(await readBody(request));
+      if (!parsed) return text(response, 400, 'Invalid wait check request\n');
+      return json(response, 200, { results: parsed.waits.map((wait) => checkHandbackWait(runtime, wait)) });
     }
     // The Work Status section. The host shows `message` when an action fails.
     if (url.pathname === '/status' && request.method === 'GET') {
@@ -373,6 +404,21 @@ export const createService = ({ runtime, token, port = 0 }) => {
       if (typeof body?.open !== 'boolean' || generation === null) return text(response, 400, 'open and generation are required\n');
       try {
         await runtime.setDevTools(body.open, generation, access);
+        return json(response, 200, runtime.state(access));
+      } catch (error) {
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/browser/dialog') {
+      const body = await readObjectBody(request);
+      const generation = generationProperty(body);
+      const answer = body?.text === undefined || typeof body.text === 'string' ? body?.text : null;
+      if (typeof body?.accept !== 'boolean' || generation === null || answer === null) {
+        return text(response, 400, 'accept and generation are required, and text is a string\n');
+      }
+      try {
+        await runtime.answerDialog(body.accept, answer, generation, access);
         return json(response, 200, runtime.state(access));
       } catch (error) {
         return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });

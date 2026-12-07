@@ -25,8 +25,8 @@ Showing the same URL in a separate browser does not meet that goal. The original
 | Local-server access | Grants derived from live development-server discovery and checked against active destinations. | Manual `allowedOrigins` and `allowedNetworks`, applied on restart. Opt-in `discoverDevServers` covers live loopback listeners, excluded by process ownership because extensions do not receive the host's port list. No in-app origin editor. |
 | Viewports | Coordination between the viewer, agent presets, and external DevTools emulation. | CSS-pixel sizing drawn at the viewer's pixel ratio, fit-panel and fixed modes, presets, custom sizes, rotation, mobile emulation, and agent/viewer authorship. DevTools' device mode is not available. |
 | Context menus and clipboard | Page-menu handling, and selection reads through open shadow roots and same-origin frames. | A viewer menu inside the page for right clicks the page leaves alone, and DevTools' own menus. Plain-text copy reaches the viewer's clipboard from Ctrl/Cmd+C, the viewer menu, and DevTools. It reads through open shadow roots and same-origin frames, never from password fields. No rich clipboard formats. |
-| Keyboard and pointer details | Dedicated editing-key and cross-platform shortcut handling. | Enter, editing and navigation keys, select-all, AltGr/Option characters, held-button dragging, and double and triple clicks. Full IME parity is unverified. With a host older than 2.6.0, punctuation reports the `keyCode` of its US key position. |
-| Native popups | The original screencast showed the same invisible native `select` popup. | An opt-in, reversible scope mode renders single-choice options inside the page with `appearance: base-select`. Native menus stay invisible while it is off. |
+| Keyboard and pointer details | Dedicated editing-key and cross-platform shortcut handling. | Enter, editing and navigation keys, select-all, AltGr/Option characters, held-button dragging, and double and triple clicks. Full IME parity is unverified. |
+| Native popups | The original screencast showed the same invisible native `select` popup. | An opt-in, reversible scope mode renders single-choice options inside the page with `appearance: base-select`. Native menus stay invisible while it is off. Page dialogs are answered for agents and shown in the dock for the viewer. |
 | Chrome/CDP configuration | Managed Chrome discovery and CDP configuration integrated with the original host workflow. | Standard executable discovery or a manual `chromePath`. No CDP settings UI, no CDP endpoint for external MCP clients, and no attachment to an existing Chrome. |
 | Runtime integration | Browser behavior integrated into OpenChamber's runtime contracts. | Exercised on Linux and macOS web hosts and on the macOS desktop app. Mobile and VS Code integration are not implemented. Windows and private relay are unverified. |
 
@@ -48,7 +48,7 @@ Missing functionality is not automatically a limitation of the SDK. This table s
 
 ## What we still need from the SDK
 
-This assessment is based on the [service contracts in OpenChamber 2.6.0](https://github.com/openchamber/openchamber/blob/v2.6.0/packages/sdk/GUEST_SERVICES.md). The SDK already provides:
+This assessment is based on the [service contracts in OpenChamber 2.8.2](https://github.com/openchamber/openchamber/blob/v2.8.2/packages/sdk/GUEST_SERVICES.md). The SDK already provides:
 - unattended browser-provider actions;
 - authoritative project/chat context;
 - a shared image/input viewer with host-owned control;
@@ -66,7 +66,7 @@ Open questions for upstream:
 
 | Need | What needs clarification or support | Evidence that would close the question |
 | --- | --- | --- |
-| Supported runtime behavior | The extension uses the released SDK 2.6.0. Linux and macOS web hosts and the macOS desktop app have been exercised. | Validation on every runtime and transport we advertise. |
+| Supported runtime behavior | The extension uses the released SDK 2.8.2. Linux and macOS web hosts and the macOS desktop app have been exercised. | Validation on every runtime and transport we advertise. |
 | The tab an action without `tabId` uses | Since 2.5.0, the tool tells agents that such an action uses the tab they last used, else the user's open tab. The provider contract still says the tab the user sees. This extension follows the tool. | Upstream aligns the provider contract with the tool. |
 
 Chrome target tracking, browser actions, input handling, clipboard behavior, proxy cleanup, and regression tests belong in the extension. Before any upstream request, prepare:

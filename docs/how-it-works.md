@@ -8,6 +8,8 @@ The extension provides OpenChamber's browser provider and a shared surface. Its 
 
 OpenChamber owns the control handoff. Your first click, key, wheel, or paste in the picture takes control and also reaches the page. While you hold control, OpenChamber refuses the agent's browser actions; **Hand back to agent** releases it. The "Click or type to take control" line and that button belong to OpenChamber's panel, not to this extension.
 
+**Waiting for you.** From OpenChamber 2.7.1, an agent that needs you for a step only you can do, like a sign-in or a captcha, can start the `server-browser/handback` wait with the `openchamber` tool's `wait.start`, ask you, and end its turn. OpenChamber wakes the chat with one message once you hand its browser back, or once that browser closes or the service restarts. Agents find the wait through `wait.list`.
+
 OpenCode 2 also gives agents its own `browser.*` tools, such as `browser.tabs.open`, for its desktop app. Those calls never reach this extension and fail with `browser.disconnected` on a web host.
 
 ## Agent actions
@@ -23,6 +25,8 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
 - **Opening a tab.** `browser.open` without a `tabId` opens a background tab, unless the visible tab is still blank, and returns that tab's id.
 - **Closing a tab.** `browser.close` closes a tab the agent opened, its most recent one without a `tabId`, and refuses tabs the viewer or a page opened.
 - **Settling.** `browser.open` reports `settled: true` only once the page has loaded and then gone quiet: no new resource and no DOM tree or text change for 500 ms, waiting at most 5 seconds. `browser.capture` waits the same way for at most 3 seconds.
+- **Clicking.** `browser.click` presses and releases the mouse where the element shows, like a user, so pages that ignore script clicks respond and popups open. It waits up to ten frames for the element to stop moving, and fails without clicking when the element is not visible, when something covers it (naming what does, such as a cookie banner), or when it is a native select, which `browser.select` handles.
+- **Page dialogs.** Headless Chrome draws no alert, confirm, or prompt, and the page stops until one is answered. During an agent action, alerts are accepted and confirms and prompts dismissed, and the action's result lists them under `dialogs` with their text and answer. One that opens otherwise, as from your click, waits in the dock with its text and OK and Cancel, and a field for a prompt; an agent action dismisses it if it is still open. Until you answer, the page takes no clicks or keys and keeps its size, taking a new one once answered, and the native-select mode and the Browser inspector refuse with a note to answer first; navigating or reloading closes the dialog, as in Chrome. Leaving a page always goes ahead.
 - **Native selects.** `browser.snapshot` lists each native select's options, up to 32, and a `selector` scopes its text as well as its elements. `browser.select` picks one option of a native single-value select by exact label or value. It refuses ambiguous, disabled, multiple, and custom controls without changing the page.
 - **Captures** are one pixel per CSS pixel of the viewport, whatever pixel ratio the panel draws at.
 - **Background tabs.** Acting on a background tab does not change what the viewer sees.
@@ -34,6 +38,7 @@ Each authoritative `{ directory, sessionId }` pair gets its own Chrome process a
 
 - **At most four scopes.** At the limit, the scope unused for longest makes room once it has been idle for a minute. If every scope was active in the last minute, the new chat's action fails with an explanation.
 - **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it. That removes its profile and sign-ins.
+- **Archived and deleted chats.** Archiving or deleting a chat closes its browser at once. OpenChamber sends only those two events, with no chat content.
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
 - **Stopping.** Stopping or restarting the service stops every Chrome first and then removes its profiles, within the five seconds OpenChamber waits before killing the service. OpenChamber stops an unattended browser provider after ten minutes without actions; an open panel keeps it running.
 - **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart.
@@ -77,7 +82,7 @@ From OpenChamber 2.7.1 the phone shows the panel, with the picture, as a workspa
   - Drawing at the display's ratio needs a Chrome that can emulate its headless screen (`Emulation.updateScreen`); an older one stays at 1x. Pages then see your `devicePixelRatio`, while their `screen` size and layout stay the same.
 - **Keyboard and pointer.**
   - Text entry works with Enter, editing and navigation keys, select-all, and AltGr/Option characters.
-  - Pages see the `keyCode` your browser computed for your layout on OpenChamber 2.6.0 and later, and the US key position's code before that.
+  - Pages see the `keyCode` your browser computed for your layout.
   - Dragging selects text and moves sliders.
   - Double and triple clicks select a word and a line; the service counts quick presses itself because hosts send no click count.
 - **Clipboard.** Ctrl/Cmd+C copies the page selection, including inside open shadow roots and same-origin frames, but never a password field. Pasting types the pasted text.
@@ -108,7 +113,7 @@ The dock's error and warning count opens a list of the visible tab's latest 50 e
 
 ## Work Status
 
-From OpenChamber 2.5.2, a chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
+A chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
 - **Chrome**: the memory of every server browser, across all projects, with a chart of the last half hour.
 - **One line per browser in the project**:
   - the visible tab's title;
@@ -125,7 +130,14 @@ How it behaves:
   - On Linux it reads each process's proportional size from `/proc`, which needs kernel 4.14 or newer.
   - Elsewhere the Chrome line is left out.
 - **Lifetimes.** Reading the section never keeps a browser alive: browsers still close after five minutes unused. A read does start the service process when it is not running, without starting Chrome, and that process stays up while Work Status is on screen.
-- **Older hosts.** OpenChamber 2.0.1 to 2.5.1 cannot draw the section and show a one-line note in its place.
+
+## Sidebar marks
+
+From OpenChamber 2.7.1, every chat with a server browser shows a computer icon on its row in the sidebar, "A browser is open for this chat". Clicking it opens that chat and the panel, which brings its browser into view.
+
+- **Lifetime.** The service sets the mark when the chat's browser starts and clears it when the browser closes, expires, or crashes. OpenChamber drops every mark when the service stops, and the browsers stop with it.
+- **Approval.** Marks are a capability of their own, "Show marks in the sidebar". So is the handback wait, listed under waking sessions, and the dialog lists the archived and deleted chat events under the service. OpenChamber turns off an extension whose new version asks for a capability until it is approved again, so after updating to the version that adds them, approve it in Settings → Extensions before the agent can use the browser.
+- **Where.** VS Code and the phone show no marks. OpenChamber 2.7.0 ignores the manifest key and refuses the service's first call, after which the service stops asking.
 
 ## Native select menus
 

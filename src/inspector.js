@@ -24,6 +24,7 @@ const MESSAGES = Object.freeze({
   REQUEST_FAILED: 'Could not read the captured request',
   CAPTURE_FAILED: 'Could not start the browser inspector',
   AGENT_ACTIVE: 'The agent is using the browser; run JavaScript once its action finishes',
+  DIALOG_OPEN: 'The page is waiting for an answer to its dialog; answer it in the panel first',
 });
 
 export class InspectorError extends Error {

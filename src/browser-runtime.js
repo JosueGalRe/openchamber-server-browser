@@ -31,6 +31,8 @@ const createTab = (targetId, sessionId, openerId) => ({
   problems: [],
   compatibility: null,
   lastActive: 0,
+  // An alert, confirm, or prompt waiting for the viewer's answer in the dock.
+  dialog: null,
 });
 
 const isScopePage = (info, contextId) => info?.type === 'page'
@@ -126,6 +128,9 @@ export const createBrowserRuntime = ({
     },
     get canGoForward() {
       return activeTab()?.canGoForward === true;
+    },
+    get dialog() {
+      return activeTab()?.dialog ?? null;
     },
     get tabs() {
       return Array.from(tabs.values(), (current) => ({
@@ -315,6 +320,33 @@ export const createBrowserRuntime = ({
     }
   };
 
+  // Headless Chrome draws no page dialog, and the page stops until one is
+  // answered. Leaving a page always goes ahead; an agent cannot answer, so its
+  // alerts are accepted and its confirms and prompts dismissed, and the action
+  // reports them. Anything else waits for the viewer in the dock.
+  let actionDialogs = null;
+  const answerDialog = (current, accept, promptText) => {
+    current.dialog = null;
+    return cdp.sendSession(current.sessionId, 'Page.handleJavaScriptDialog', { accept, ...(promptText === undefined ? {} : { promptText }) });
+  };
+  const answerForAgent = (current) => {
+    const { type, message } = current.dialog;
+    const accept = type === 'alert' || type === 'beforeunload';
+    actionDialogs?.push({ type, message, answer: accept ? 'accepted' : 'dismissed' });
+    void answerDialog(current, accept).catch(() => {});
+  };
+  const dialogListeners = new Set();
+  const openDialog = (current, { type, message, defaultPrompt }) => {
+    current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
+    if (type === 'beforeunload') void answerDialog(current, true).catch(() => {});
+    else if (runtime.agentActive) answerForAgent(current);
+    else for (const listener of dialogListeners) listener();
+  };
+  runtime.onDialog = (listener) => {
+    dialogListeners.add(listener);
+    return () => dialogListeners.delete(listener);
+  };
+
   const handleEvent = (event) => {
     if (!event.sessionId) {
       handleTargetEvent(event);
@@ -349,6 +381,12 @@ export const createBrowserRuntime = ({
       void refreshNavigation(current);
     }
     if (event.method === 'Page.screencastFrame') scheduleNavigationRefresh(current);
+    if (event.method === 'Page.javascriptDialogOpening') openDialog(current, event.params);
+    if (event.method === 'Page.javascriptDialogClosed') {
+      current.dialog = null;
+      if (current.viewportStale) void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {});
+      current.viewportStale = false;
+    }
     if (event.method === 'Runtime.bindingCalled' && event.params.name === MENU_BINDING) {
       contextMenu.handleBinding(current.sessionId, event.params);
     }
@@ -505,8 +543,14 @@ export const createBrowserRuntime = ({
     // Starting the browser can change the pixel ratio, so the size comes after.
     const page = await runtime.ensurePage();
     const viewport = effectiveViewport();
-    await applyViewport(page.cdp, page.sessionId, viewport);
-    await Promise.allSettled([...tabs.values()]
+    // A page stopped by a dialog takes no new size until it is answered, and
+    // the dock grows for the dialog, so its tab takes the size once it closes.
+    const ready = [...tabs.values()].filter((current) => {
+      current.viewportStale = current.dialog !== null;
+      return !current.viewportStale;
+    });
+    if (ready.some((current) => current.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
+    await Promise.allSettled(ready
       .filter((current) => current.sessionId !== page.sessionId)
       .map((current) => applyViewport(cdp, current.sessionId, viewport)));
   };
@@ -538,6 +582,10 @@ export const createBrowserRuntime = ({
     scale = next;
     const viewport = effectiveViewport();
     await Promise.allSettled([...tabs.values()].map(async (current) => {
+      if (current.dialog) {
+        current.viewportStale = true;
+        return;
+      }
       // A live ratio change leaves a mobile page without a viewport tag at a
       // fraction of its 980px fallback width until the emulation starts over.
       if (viewport.mobile) await cdp.sendSession(current.sessionId, 'Emulation.clearDeviceMetricsOverride');
@@ -686,18 +734,28 @@ export const createBrowserRuntime = ({
       }
       await contextMenu.close();
       runtime.agentActive = true;
+      const dialogs = [];
+      actionDialogs = dialogs;
+      // A dialog nobody answered would stop the page under the agent.
+      for (const current of tabs.values()) if (current.dialog) answerForAgent(current);
       try {
         const data = await execute(action, parameters, signal);
         await (tabs.get(data?.tabId ?? parameters?.tabId ?? lastUsedTargetId) ?? activeTab())?.compatibility.whenIdle();
-        return data;
+        return dialogs.length > 0 ? { ...data, dialogs } : data;
       } finally {
         runtime.agentActive = false;
+        actionDialogs = null;
       }
     });
     actionQueue = operation;
     return operation;
   };
 
+  runtime.answerDialog = async (accept, promptText) => {
+    const current = activeTab();
+    if (!current?.dialog) throw new Error('The page has no dialog open');
+    await answerDialog(current, accept, current.dialog.type === 'prompt' && accept ? promptText ?? '' : undefined);
+  };
   runtime.surfaceFrame = (request) => surface.frame(request);
   runtime.surfaceInput = (events, theme) => surface.input(events, theme);
   runtime.surfaceControl = (controller) => surface.control(controller);

@@ -183,6 +183,24 @@ const startWebFixture = async () => {
       `, 'Keys'));
       return;
     }
+    if (request.url === '/dialogs') {
+      response.end(html(`
+        <button id="surface" onclick="document.querySelector('#output').textContent = String(confirm('Delete the draft?'))">Delete</button>
+        <button id="mark" onclick="alert('Saved'); document.querySelector('#output').textContent = 'after alert'">Save</button>
+        <button id="name" onclick="document.querySelector('#output').textContent = String(prompt('Your name?', 'Ada'))">Name</button>
+        <div id="output">Waiting</div>
+      `, 'Dialogs'));
+      return;
+    }
+    if (request.url === '/trusted') {
+      response.end(html(`
+        <button id="surface" onclick="document.querySelector('#output').textContent = 'trusted ' + event.isTrusted">Trusted</button>
+        <button id="mark" onclick="document.querySelector('#output').textContent = 'clicked through'">Covered</button>
+        <div id="banner" style="position:absolute; left:0; top:100px; width:400px; height:80px; background:#fff">Cookie banner</div>
+        <div id="output">Waiting</div>
+      `, 'Trusted'));
+      return;
+    }
     response.end(html(`
       <button id="surface" onclick="this.textContent='Surface clicked'">Surface</button>
       <input id="name" aria-label="Name" value="initial">
@@ -268,6 +286,76 @@ test('runs every browser action and the shared surface against real Chrome', { s
   );
   runtime.surfaceControl('agent');
   assert.match((await runtime.perform('browser.snapshot', {})).text, /Browser fixture/);
+});
+
+test('clicks like a user, and refuses an element something else covers', { skip: chromePath ? false : 'Chrome is unavailable' }, async (context) => {
+  const web = await startWebFixture();
+  context.after(() => close(web.server));
+  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
+  context.after(() => runtime.close());
+  await runtime.perform('browser.open', { url: `${web.origin}/trusted` });
+
+  const clicked = await runtime.perform('browser.click', { selector: '#surface' });
+  const trusted = await runtime.perform('browser.snapshot', {});
+  await assert.rejects(runtime.perform('browser.click', { selector: '#mark' }), /covered by #banner \("Cookie banner"\)/);
+  const after = await runtime.perform('browser.snapshot', {});
+
+  assert.equal(clicked.clicked, '#surface');
+  assert.equal('x' in clicked, false);
+  assert.match(trusted.text, /trusted true/);
+  assert.doesNotMatch(after.text, /clicked through/);
+});
+
+test('answers page dialogs for the agent and leaves the viewer\'s for the dock', { skip: chromePath ? false : 'Chrome is unavailable' }, async (context) => {
+  const web = await startWebFixture();
+  context.after(() => close(web.server));
+  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
+  context.after(() => runtime.close());
+  await runtime.perform('browser.open', { url: `${web.origin}/dialogs`, viewport: 'desktop' });
+  const output = async () => (await runtime.perform('browser.snapshot', { selector: '#output' })).text.trim();
+
+  // An agent's alert is accepted and its confirm dismissed, and the action says so.
+  const saved = await runtime.perform('browser.click', { selector: '#mark' });
+  const deleted = await runtime.perform('browser.click', { selector: '#surface' });
+  assert.deepEqual(saved.dialogs, [{ type: 'alert', message: 'Saved', answer: 'accepted' }]);
+  assert.deepEqual(deleted.dialogs, [{ type: 'confirm', message: 'Delete the draft?', answer: 'dismissed' }]);
+  assert.equal(await output(), 'false');
+
+  // The viewer's prompt waits for the dock, and its answer reaches the page.
+  await runtime.configureViewport({ mode: 'auto', source: 'viewer', mobile: false });
+  await runtime.surfaceResize({ width: 800, height: 600, scale: 1 });
+  await runtime.surfaceFrame({ after: 0, wait: 10_000 });
+  const page = await runtime.ensurePage();
+  const innerWidth = async () => (await page.cdp.sendSession(page.sessionId, 'Runtime.evaluate', { expression: 'innerWidth', returnByValue: true })).result.value;
+  const point = await page.cdp.sendSession(page.sessionId, 'Runtime.evaluate', {
+    expression: 'JSON.stringify(document.querySelector("#name").getBoundingClientRect())', returnByValue: true,
+  });
+  const box = JSON.parse(point.result.value);
+  const press = (action, buttons) => ({ type: 'pointer', action, x: (box.left + 5) * runtime.scale, y: (box.top + 5) * runtime.scale, button: 0, buttons, modifiers });
+  // The input returns once the dialog opens, since OpenChamber restarts a
+  // service whose request outlives its timeout, and input it sends while the
+  // dialog waits is dropped.
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
+  assert.deepEqual(runtime.dialog, { type: 'prompt', message: 'Your name?', defaultPrompt: 'Ada' });
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
+  // The dock grows for the dialog and the panel shrinks; the page takes the
+  // size once it is answered.
+  const resized = await Promise.race([
+    runtime.surfaceResize({ width: 700, height: 500, scale: 1 }).then(() => 'resized'),
+    new Promise((resolve) => setTimeout(resolve, 3_000, 'stalled')),
+  ]);
+  assert.equal(resized, 'resized');
+  await runtime.answerDialog(true, 'Grace');
+  assert.equal(runtime.dialog, null);
+  assert.equal(await output(), 'Grace');
+  await waitFor(async () => await innerWidth() === 700);
+
+  // One left open is answered for the agent before its next action.
+  await runtime.surfaceInput([press('down', 1), press('up', 0)]);
+  assert.notEqual(runtime.dialog, null);
+  const next = await runtime.perform('browser.snapshot', {});
+  assert.deepEqual(next.dialogs, [{ type: 'prompt', message: 'Your name?', answer: 'dismissed' }]);
+  assert.equal(await output(), 'null');
 });
 
 test('removes the temporary Chrome profile on shutdown', { skip: chromePath ? false : 'Chrome is unavailable' }, async () => {

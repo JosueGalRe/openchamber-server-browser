@@ -1,6 +1,6 @@
 {
   "name": "@josuegalre/openchamber-server-browser",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Server-owned Chrome browser provider and shared surface for OpenChamber",
   "type": "module",
@@ -12,7 +12,7 @@
   "openchamber": {
     "apiVersion": 1,
     "engines": {
-      "openchamber": ">=2.0.1"
+      "openchamber": ">=2.7.0"
     },
     "contributes": {
       "panel": {
@@ -30,13 +30,26 @@
         "mobile": true
       },
       "statusSection": {
-        "entry": "panel/status.html",
         "source": {
           "path": "/status",
           "interval": 5000
-        },
-        "height": 28
+        }
       },
+      "marks": true,
+      "sessionEvents": {
+        "events": [
+          "session-archived",
+          "session-deleted"
+        ]
+      },
+      "waits": [
+        {
+          "id": "handback",
+          "title": "Browser handed back",
+          "description": "Wakes the session once the user hands this chat's server browser back after a step only they can do, like a sign-in or a captcha, or once that browser closes",
+          "interval": 10000
+        }
+      ],
       "service": {
         "entry": "service/main.js",
         "runtime": "host",
@@ -64,7 +77,7 @@
     "package": "node scripts/package.mjs"
   },
   "dependencies": {
-    "@openchamber/sdk": "2.6.0",
+    "@openchamber/sdk": "2.8.2",
     "ws": "8.18.3"
   },
   "devDependencies": {
