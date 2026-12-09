@@ -77,7 +77,7 @@ A chat's browser closes after five minutes unused, and at most four chats have o
 }
 ```
 
-- `idleMinutes` is a whole number from 1 to 1440. Closing a browser still removes its profile, cookies, and sign-ins.
+- `idleMinutes` is a whole number from 1 to 1440. OpenChamber stops an unattended browser provider after ten minutes without actions, which closes every browser, so a value above 10 holds only while a panel is open or the agent keeps acting. Closing a browser still removes its profile, cookies, and sign-ins.
 - `maxScopes` is a whole number from 1 to 16. Each browser is a Chrome process of its own, so each one adds Chrome's memory.
 
 ## Chrome
