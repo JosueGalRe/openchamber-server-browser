@@ -13,6 +13,12 @@ export const viewerScale = (ratio) => (Number.isFinite(ratio) ? Math.min(3, Math
 
 export const presetViewport = (mode) => PRESETS[mode] ?? null;
 
+// "Fit panel" never lays a page out shorter than this: a short panel, like the
+// one along the bottom of the window, letterboxes a scaled-down page instead of
+// one that 100vh sections and sticky headers fill.
+const MIN_FIT_HEIGHT = 480;
+export const fitPanel = ({ width, height }) => ({ width, height: Math.max(MIN_FIT_HEIGHT, height) });
+
 export const viewportSummary = ({ width, height }) => {
   for (const [mode, preset] of Object.entries(PRESETS)) {
     if (preset.width === width && preset.height === height) return { mode, width, height };

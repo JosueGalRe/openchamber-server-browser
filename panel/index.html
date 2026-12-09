@@ -96,6 +96,13 @@
         .dialog-message { flex-basis: 100%; }
         .dialog-row .dialog-input { flex: 1 1 0; }
       }
+      /* A short, wide frame, like the panel along the bottom of the window (the dock over the picture is always short): the tabs share the address's row, so the picture keeps the height. */
+      @media (max-height: 480px) and (min-width: 720px) {
+        #root { grid-template-columns: minmax(540px, 3fr) minmax(0, 2fr); column-gap: 12px; }
+        .navigation-row { grid-area: 1 / 1; }
+        .tab-strip { grid-area: 1 / 2; align-self: center; }
+        .dialog-row, .console { grid-column: 1 / -1; }
+      }
       /* Under a finger the controls reach the app's touch sizes, and text fields keep 16px text, below which iOS zooms in on focus. */
       @media (pointer: coarse) {
         .tab-strip, .page-tabs { height: 40px; }

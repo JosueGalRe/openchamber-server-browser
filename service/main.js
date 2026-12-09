@@ -4693,6 +4693,8 @@ var PRESETS = Object.freeze({
 var MAX_VIEWPORT_DIMENSION = 3840;
 var viewerScale = (ratio) => Number.isFinite(ratio) ? Math.min(3, Math.max(1, Math.round(ratio))) : 1;
 var presetViewport = (mode) => PRESETS[mode] ?? null;
+var MIN_FIT_HEIGHT = 480;
+var fitPanel = ({ width, height }) => ({ width, height: Math.max(MIN_FIT_HEIGHT, height) });
 var viewportSummary = ({ width, height }) => {
   for (const [mode, preset] of Object.entries(PRESETS)) {
     if (preset.width === width && preset.height === height) return { mode, width, height };
@@ -7737,7 +7739,7 @@ var createBrowserRuntime = ({
   let scale = 1;
   let primaryScreen = null;
   const effectiveViewport = () => {
-    const size = viewportConfig.mode === "fixed" ? viewportConfig.fixed : viewportConfig.panel ?? presetViewport("desktop");
+    const size = viewportConfig.mode === "fixed" ? viewportConfig.fixed : viewportConfig.panel ? fitPanel(viewportConfig.panel) : presetViewport("desktop");
     return { width: size.width, height: size.height, mobile: viewportConfig.mobile, deviceScaleFactor: scale };
   };
   const devtoolsSize = () => ({ ...viewportConfig.panel ?? presetViewport("desktop"), deviceScaleFactor: scale });

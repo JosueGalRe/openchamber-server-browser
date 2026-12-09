@@ -10,7 +10,7 @@ import { networkGrants, originGrants } from './config.js';
 import { createNativeSelectCompatibility } from './native-select-compatibility.js';
 import { createPolicyProxy } from './policy-proxy.js';
 import { createSurface } from './surface.js';
-import { applyViewport, presetViewport, viewerScale } from './viewports.js';
+import { applyViewport, fitPanel, presetViewport, viewerScale } from './viewports.js';
 
 const boundedText = (value, maximum = 1_000) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maximum);
 
@@ -85,7 +85,9 @@ export const createBrowserRuntime = ({
   let primaryScreen = null;
 
   const effectiveViewport = () => {
-    const size = viewportConfig.mode === 'fixed' ? viewportConfig.fixed : viewportConfig.panel ?? presetViewport('desktop');
+    const size = viewportConfig.mode === 'fixed'
+      ? viewportConfig.fixed
+      : viewportConfig.panel ? fitPanel(viewportConfig.panel) : presetViewport('desktop');
     return { width: size.width, height: size.height, mobile: viewportConfig.mobile, deviceScaleFactor: scale };
   };
   const devtoolsSize = () => ({ ...(viewportConfig.panel ?? presetViewport('desktop')), deviceScaleFactor: scale });

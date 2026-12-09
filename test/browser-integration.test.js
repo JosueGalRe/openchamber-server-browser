@@ -907,13 +907,17 @@ test('sizes pages in CSS pixels for the viewer and keeps a chosen size fixed', {
 
   // When the dock fixes a size, then a later panel resize keeps it.
   await manager.setViewport({ mode: 'fixed', width: 500, height: 400, mobile: false }, manager.state().generation);
-  await manager.surfaceResize({ width: 1200, height: 800 });
+  await manager.surfaceResize({ width: 1200, height: 1100 });
   assert.equal(await innerSize(), '[500,400]');
   assert.deepEqual(manager.state().scopes[0].viewport, { mode: 'fixed', source: 'viewer', width: 500, height: 400, mobile: false });
 
   // When the dock returns to Auto, then the page follows the latest panel size again.
   await manager.setViewport({ mode: 'auto', mobile: false }, manager.state().generation);
-  assert.equal(await innerSize(), '[600,400]');
+  assert.equal(await innerSize(), '[600,550]');
+
+  // When the panel turns short, then the page keeps 480 pixels of height for OpenChamber to letterbox.
+  await manager.surfaceResize({ width: 1200, height: 300 });
+  assert.equal(await innerSize(), '[600,480]');
 });
 
 test('shows the viewer menu only for right clicks the page leaves alone', { skip: chromePath ? false : 'Chrome is unavailable' }, async (context) => {
