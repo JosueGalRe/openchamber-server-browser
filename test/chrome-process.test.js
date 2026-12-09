@@ -3,8 +3,58 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createChromeProcess, extensionSetup, ignoresExtensionFlags, userAgentOverride, windowsChromeMajor } from '../src/chrome-process.js';
+import { createChromeProcess, extensionSetup, ignoresExtensionFlags, removeAbandonedProfiles, resolveChromePath, userAgentOverride, windowsChromeMajor } from '../src/chrome-process.js';
 import { PhraseError } from '../src/phrase.js';
+
+let chromePath = null;
+try {
+  chromePath = resolveChromePath();
+} catch {}
+
+test('removes profiles a killed service left behind on Windows, but not one a Chrome still uses', { skip: process.platform !== 'win32' ? 'Windows only' : chromePath ? false : 'Chrome is unavailable' }, async (context) => {
+  // Given a profile with cookies from a service the host killed, an unrelated folder, and a running Chrome.
+  const abandoned = fs.mkdtempSync(path.join(os.tmpdir(), 'openchamber-server-browser-'));
+  fs.mkdirSync(path.join(abandoned, 'Default'));
+  fs.writeFileSync(path.join(abandoned, 'Default', 'Cookies'), 'cookies');
+  fs.writeFileSync(path.join(abandoned, 'lockfile'), '');
+  const unrelated = fs.mkdtempSync(path.join(os.tmpdir(), 'openchamber-other-'));
+  context.after(() => fs.rmSync(unrelated, { recursive: true, force: true }));
+  const chrome = createChromeProcess({ chromePath });
+  context.after(() => chrome.close());
+  const { profileDir } = await chrome.ensure();
+
+  // When a new service starts two minutes later, then only the abandoned profile is gone.
+  const removed = await removeAbandonedProfiles({ now: Date.now() + 120_000 });
+  assert.ok(removed.includes(abandoned));
+  assert.equal(fs.existsSync(abandoned), false);
+  assert.equal(fs.existsSync(path.join(profileDir, 'DevToolsActivePort')), true);
+  assert.ok(!removed.includes(profileDir));
+  assert.equal(fs.existsSync(unrelated), true);
+});
+
+test('leaves profiles alone where the service cleans up on SIGTERM', async () => {
+  let read = false;
+  const files = { readdir: async () => { read = true; return []; } };
+  assert.deepEqual(await removeAbandonedProfiles({ platform: 'linux', files }), []);
+  assert.equal(read, false);
+});
+
+test('leaves a profile alone that another service created in the last minute, before its Chrome took the lockfile', async () => {
+  // Given one profile created 10 seconds ago and one created two minutes ago, neither locked.
+  const now = 1_000_000_000;
+  const created = { 'openchamber-server-browser-young': now - 10_000, 'openchamber-server-browser-old': now - 120_000 };
+  const deleted = [];
+  const files = {
+    readdir: async () => Object.keys(created).map((name) => ({ name, isDirectory: () => true })),
+    stat: async (directory) => ({ birthtimeMs: created[path.basename(directory)] }),
+    rm: async (target) => { deleted.push(target); },
+  };
+
+  // When the sweep runs, then it removes only the old one.
+  const removed = await removeAbandonedProfiles({ platform: 'win32', root: 'C:\\Temp', files, now });
+  assert.deepEqual(removed, [path.join('C:\\Temp', 'openchamber-server-browser-old')]);
+  assert.ok(deleted.every((target) => !target.includes('young')));
+});
 
 // A VS_VERSIONINFO resource as chrome.exe carries it: lengths and type, the key,
 // padding to a 32-bit boundary, then VS_FIXEDFILEINFO.
