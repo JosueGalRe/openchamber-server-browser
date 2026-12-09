@@ -7,6 +7,7 @@ Development uses Node.js 22 or newer and Bun for installing locked dependencies.
 ```sh
 bun install --frozen-lockfile
 bun run build
+bun run typecheck
 bun run test
 bun run check
 bun run package
@@ -15,6 +16,7 @@ bun run package
 | Command | What it does |
 | --- | --- |
 | `bun run build` | Bundles `src/` with esbuild into `service/main.js`, `panel/main.js`, and `panel/inspector.js`. |
+| `bun run typecheck` | Type-checks the TypeScript in `src/`: the i18n core and both dictionaries, which must have the same keys. |
 | `bun run test` | Runs the suite. Chrome-dependent tests report a skip when Chrome is unavailable, and the listener test runs only on Linux. |
 | `bun run check` | Checks the service bundle's syntax. |
 | `bun run package` | Writes the installable package to `artifacts/openchamber-server-browser-<version>.zip`. |
@@ -41,6 +43,8 @@ The bundles are committed, because Git installations use them as they are. Rebui
 | `src/status-section.js` | The Work Status section: its rows, Chrome's memory, and Close |
 | `src/session-marks.js` | The sidebar mark on each chat with a browser |
 | `src/handback-wait.js` | The `server-browser/handback` wait |
+| `src/i18n.ts`, `src/messages.en.ts`, `src/messages.es.ts`, `src/messages.ts` | English and Spanish: the shared i18n core, the dictionaries, and `t` |
+| `src/locale.js`, `src/phrase.js` | The frames' language, following OpenChamber's; errors the service says in the request's language |
 
 ## Validation
 

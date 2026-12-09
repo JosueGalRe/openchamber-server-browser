@@ -16,6 +16,7 @@ A real Chrome that runs on your OpenChamber server, shared by you and your agent
 - **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. A chat's browser also closes when you archive or delete the chat.
 - **Use it from your phone** in OpenChamber's mobile app or a phone's browser. This needs OpenChamber 2.7.1 or newer.
 - **See which chats have a browser** from a mark on their row in the sidebar; clicking it opens that chat with its browser. This needs OpenChamber 2.7.1 or newer, on web and desktop.
+- **Use it in English or Spanish**: it follows OpenChamber's language, and switches with it.
 
 ## Requirements
 
