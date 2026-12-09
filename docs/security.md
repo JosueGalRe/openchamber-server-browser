@@ -11,6 +11,10 @@ The service uses OpenChamber's authenticated loopback protocol.
 - **Extensions.** A loaded extension's own background worker is the exception: its traffic is not filtered, so loaded extensions are trusted code (see `extensions` in [Configuration](configuration.md#extensions)).
 - **Local-origin grants** belong to the installation, not to a project or chat. They apply until configuration changes and the service restarts.
 
+## Chrome's sandbox
+
+`"noSandbox": true` turns off Chrome's sandbox in a browser that opens untrusted pages: anything the agent or a person browses to. A page that exploits a bug in Chrome's renderer then runs as the host user, with that user's files, credentials and network, and it can connect without going through the egress policy. Use it only where Chrome cannot start otherwise (see [Configuration](configuration.md#chromes-sandbox)).
+
 ## Scopes and viewers
 
 Each project/chat pair gets its own Chrome process and temporary profile. Agent calls without both fields fail closed instead of reusing another chat's browser.

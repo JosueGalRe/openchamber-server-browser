@@ -2597,6 +2597,7 @@ ${GUEST_UI_LOOK_CSS}`;
     "error.nothingForward": "There is nothing to go forward to",
     "error.noDialog": "The page has no dialog open",
     "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+    "error.chromeSandbox": 'Chrome could not start its sandbox. If the service runs in a container or as root, set "noSandbox": true in config.json and restart the extension',
     "error.cancelled": "Browser action was cancelled",
     "error.timeout": "The page did not respond in time",
     "error.unknown": "Unknown browser state"
@@ -2783,6 +2784,7 @@ ${GUEST_UI_LOOK_CSS}`;
     "error.nothingForward": "No hay nada a lo que avanzar",
     "error.noDialog": "La p\xE1gina no tiene ning\xFAn di\xE1logo abierto",
     "error.chromeStopped": "El Chrome de este chat se detuvo inesperadamente; repite la acci\xF3n para abrir un navegador nuevo",
+    "error.chromeSandbox": 'Chrome no pudo iniciar su sandbox. Si el servicio corre en un contenedor o como root, pon "noSandbox": true en config.json y reinicia la extensi\xF3n',
     "error.cancelled": "Se cancel\xF3 la acci\xF3n del navegador",
     "error.timeout": "La p\xE1gina no respondi\xF3 a tiempo",
     "error.unknown": "Estado del navegador desconocido"

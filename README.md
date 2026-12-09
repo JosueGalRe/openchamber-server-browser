@@ -75,6 +75,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 | The agent's `browser.tabs.open` or another `browser.*` tool fails with `browser.disconnected` | Those are OpenCode's own browser tools. Ask the agent to use `openchamber_web`. |
 | The panel asks you to open the chat's browser, and the toolbar is greyed out | This chat has no browser yet. Click **Open for this chat** or ask the agent to open a page. |
 | "Chrome or Chromium was not found" | Add `"chromePath": "/path/to/chrome"` to `config.json`. |
+| "Chrome could not start its sandbox" | In a container or as root, add `"noSandbox": true` to `config.json`. [Security](docs/security.md#chromes-sandbox) says what that gives up. |
 | A dropdown (`<select>`) does not open | Chrome draws those menus outside the page. Turn on the last toolbar button, "Show native select menus". |
 | Copy shows a notification instead of copying | Click its **Copy** button. Your browser did not let OpenChamber write the clipboard directly. |
 

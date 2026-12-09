@@ -66,6 +66,9 @@ export const parseConfig = (value) => {
   if (value.discoverDevServers !== undefined && typeof value.discoverDevServers !== 'boolean') {
     throw new Error('config.discoverDevServers must be true or false');
   }
+  if (value.noSandbox !== undefined && typeof value.noSandbox !== 'boolean') {
+    throw new Error('config.noSandbox must be true or false');
+  }
   // A bad entry is logged and skipped at each launch, so one mistake does not stop the service.
   if (value.extensions !== undefined && !Array.isArray(value.extensions)) {
     throw new Error('config.extensions must be an array of extension folder paths');
@@ -76,6 +79,7 @@ export const parseConfig = (value) => {
     allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
     discoverDevServers: value.discoverDevServers === true,
+    noSandbox: value.noSandbox === true,
     extensions: Object.freeze((value.extensions ?? []).map((entry) => (typeof entry === 'string' ? entry.trim() : entry))),
   });
 };

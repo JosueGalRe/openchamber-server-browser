@@ -4507,6 +4507,7 @@ var en = {
   "error.nothingForward": "There is nothing to go forward to",
   "error.noDialog": "The page has no dialog open",
   "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+  "error.chromeSandbox": 'Chrome could not start its sandbox. If the service runs in a container or as root, set "noSandbox": true in config.json and restart the extension',
   "error.cancelled": "Browser action was cancelled",
   "error.timeout": "The page did not respond in time",
   "error.unknown": "Unknown browser state"
@@ -4693,6 +4694,7 @@ var es = {
   "error.nothingForward": "No hay nada a lo que avanzar",
   "error.noDialog": "La p\xE1gina no tiene ning\xFAn di\xE1logo abierto",
   "error.chromeStopped": "El Chrome de este chat se detuvo inesperadamente; repite la acci\xF3n para abrir un navegador nuevo",
+  "error.chromeSandbox": 'Chrome no pudo iniciar su sandbox. Si el servicio corre en un contenedor o como root, pon "noSandbox": true en config.json y reinicia la extensi\xF3n',
   "error.cancelled": "Se cancel\xF3 la acci\xF3n del navegador",
   "error.timeout": "La p\xE1gina no respondi\xF3 a tiempo",
   "error.unknown": "Estado del navegador desconocido"
@@ -6400,6 +6402,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 var MINIMUM_CHROME_MAJOR_VERSION = 109;
+var SANDBOX_FAILURE = /No usable sandbox|Running as root without --no-sandbox|Failed to move to new namespace/;
 var SYSTEM_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
 var USER_AGENT_PLATFORMS = Object.freeze({
   darwin: "Macintosh; Intel Mac OS X 10_15_7",
@@ -6576,7 +6579,7 @@ var probeVersion = async (endpoint) => {
     cdp.close();
   }
 };
-var createChromeProcess = ({ chromePath = null, extensions = [], startupTimeoutMs = 15e3 } = {}) => {
+var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3 } = {}) => {
   let launchPromise = null;
   let child = null;
   let profileDir = null;
@@ -6633,14 +6636,24 @@ var createChromeProcess = ({ chromePath = null, extensions = [], startupTimeoutM
       "--disable-component-update",
       "--disable-sync",
       "--password-store=basic",
+      ...noSandbox ? ["--no-sandbox"] : [],
       ...extension.args,
       "about:blank"
     ], {
       env: { ...process.env },
-      stdio: ["ignore", "ignore", "ignore"],
+      stdio: ["ignore", "ignore", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true
     });
+    let stderr = "";
+    let sandboxFailed = false;
+    child.stderr.on("data", (chunk) => {
+      if (result) return;
+      stderr = `${stderr}${chunk}`.slice(-4096);
+      sandboxFailed ||= SANDBOX_FAILURE.test(stderr);
+    });
+    child.stderr.unref();
+    const stderrClosed = new Promise((resolve) => child.stderr.once("close", resolve));
     let exitError = null;
     child.once("error", (error) => {
       exitError = new Error(`Chrome failed to spawn: ${error.message}`);
@@ -6655,7 +6668,10 @@ var createChromeProcess = ({ chromePath = null, extensions = [], startupTimeoutM
     let endpoint = null;
     while (!endpoint && Date.now() < deadline) {
       if (closed2) throw new Error("Chrome launch was cancelled");
-      if (exitError) throw exitError;
+      if (exitError) {
+        await Promise.race([stderrClosed, wait(500)]);
+        throw sandboxFailed ? new PhraseError("error.chromeSandbox") : exitError;
+      }
       try {
         endpoint = parseEndpoint(await fs.promises.readFile(activePortPath, "utf8"));
       } catch {
@@ -7744,6 +7760,9 @@ var parseConfig = (value) => {
   if (value.discoverDevServers !== void 0 && typeof value.discoverDevServers !== "boolean") {
     throw new Error("config.discoverDevServers must be true or false");
   }
+  if (value.noSandbox !== void 0 && typeof value.noSandbox !== "boolean") {
+    throw new Error("config.noSandbox must be true or false");
+  }
   if (value.extensions !== void 0 && !Array.isArray(value.extensions)) {
     throw new Error("config.extensions must be an array of extension folder paths");
   }
@@ -7753,6 +7772,7 @@ var parseConfig = (value) => {
     allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
     discoverDevServers: value.discoverDevServers === true,
+    noSandbox: value.noSandbox === true,
     extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry))
   });
 };
@@ -8240,12 +8260,13 @@ var isScopePage = (info, contextId) => info?.type === "page" && info.browserCont
 var createBrowserRuntime = ({
   chromePath = null,
   extensions = [],
+  noSandbox = false,
   allowedOrigins = [],
   allowedNetworks = [],
   configPath = null,
   devServers = null
 } = {}) => {
-  const chrome = createChromeProcess({ chromePath, extensions });
+  const chrome = createChromeProcess({ chromePath, extensions, noSandbox });
   const proxy = createPolicyProxy({
     grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
     configPath,

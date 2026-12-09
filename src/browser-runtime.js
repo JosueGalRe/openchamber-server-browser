@@ -43,12 +43,13 @@ const isScopePage = (info, contextId) => info?.type === 'page'
 export const createBrowserRuntime = ({
   chromePath = null,
   extensions = [],
+  noSandbox = false,
   allowedOrigins = [],
   allowedNetworks = [],
   configPath = null,
   devServers = null,
 } = {}) => {
-  const chrome = createChromeProcess({ chromePath, extensions });
+  const chrome = createChromeProcess({ chromePath, extensions, noSandbox });
   const proxy = createPolicyProxy({
     grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
     configPath,

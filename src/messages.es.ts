@@ -205,6 +205,8 @@ export const es: Record<keyof typeof en, string> = {
   "error.noDialog": "La página no tiene ningún diálogo abierto",
   "error.chromeStopped":
     "El Chrome de este chat se detuvo inesperadamente; repite la acción para abrir un navegador nuevo",
+  "error.chromeSandbox":
+    'Chrome no pudo iniciar su sandbox. Si el servicio corre en un contenedor o como root, pon "noSandbox": true en config.json y reinicia la extensión',
   "error.cancelled": "Se canceló la acción del navegador",
   "error.timeout": "La página no respondió a tiempo",
   "error.unknown": "Estado del navegador desconocido",

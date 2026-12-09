@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { extensionSetup, ignoresExtensionFlags, userAgentOverride, windowsChromeMajor } from '../src/chrome-process.js';
+import { createChromeProcess, extensionSetup, ignoresExtensionFlags, userAgentOverride, windowsChromeMajor } from '../src/chrome-process.js';
+import { PhraseError } from '../src/phrase.js';
 
 // A VS_VERSIONINFO resource as chrome.exe carries it: lengths and type, the key,
 // padding to a 32-bit boundary, then VS_FIXEDFILEINFO.
@@ -129,6 +130,39 @@ test('names an extension with a manifest key as Chromium does, with or without P
   // Chromium 156 installed the PEM-armored manifest under this id.
   assert.deepEqual(idFor('armored', '-----BEGIN PUBLIC KEY-----\nAQIDBAUG\n-----END PUBLIC KEY-----'), ['hbjcdifmdmagafnofflljehgmobnjahe']);
   assert.deepEqual(idFor('bare', 'AQIDBAUG'), ['hbjcdifmdmagafnofflljehgmobnjahe']);
+});
+
+test('starts Chrome without its sandbox only when asked, and says to when Chrome cannot start one', { skip: process.platform === 'win32' && 'the stand-in Chrome is a shell script' }, async (context) => {
+  // Given a stand-in Chrome that records its arguments and, unless given --no-sandbox, fails as
+  // Chrome does in a container without user namespaces, with a stack trace longer than the kept tail.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server-browser-sandbox-')));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const chrome = path.join(root, 'chrome');
+  fs.writeFileSync(chrome, `#!/bin/sh
+[ "$1" = --version ] && exit 1
+printf '%s\\n' "$@" > "$0.args"
+case " $* " in
+  *" --no-sandbox "*) echo 'Something else went wrong' >&2 ;;
+  *) echo '[1:1:1209/120000.000000:FATAL:zygote_host_impl_linux.cc(128)] No usable sandbox! If you want to live dangerously and need an immediate workaround, you can try using --no-sandbox.' >&2
+     i=0; while [ $i -lt 100 ]; do echo "#$i 0x5591c2a4b8e2 base::debug::CollectStackTrace()" >&2; i=$((i + 1)); done ;;
+esac
+exit 1
+`, { mode: 0o755 });
+  const launch = async (options) => {
+    const error = await createChromeProcess({ chromePath: chrome, ...options }).ensure().then(() => null, (failure) => failure);
+    return { error, args: fs.readFileSync(`${chrome}.args`, 'utf8').split('\n') };
+  };
+
+  // When the sandbox is left on, then Chrome gets no --no-sandbox, and its failure says to turn it off.
+  const sandboxed = await launch({});
+  assert.ok(!sandboxed.args.includes('--no-sandbox'));
+  assert.ok(sandboxed.error instanceof PhraseError);
+  assert.match(sandboxed.error.message, /set "noSandbox": true in config\.json/);
+
+  // When it is turned off, then Chrome gets --no-sandbox, and another failure keeps the plain startup error.
+  const unsandboxed = await launch({ noSandbox: true });
+  assert.ok(unsandboxed.args.includes('--no-sandbox'));
+  assert.equal(unsandboxed.error.message, 'Chrome exited during startup (code 1, signal none)');
 });
 
 test('tells branded Google Chrome, which ignores extension flags, from builds that honor them', () => {

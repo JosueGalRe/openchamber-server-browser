@@ -78,6 +78,24 @@ The service looks for Chrome or Chromium 109 or newer in standard locations. If 
 
 Use a full Chrome or Chromium build. `chrome-headless-shell` lacks the DevTools frontend.
 
+## Chrome's sandbox
+
+On Linux, Chrome refuses to start where it cannot build its sandbox. When its output says so, the browser fails to open with "Chrome could not start its sandbox". That happens:
+- in a container, such as a dev container, that lacks the user namespaces the sandbox needs;
+- under a seccomp profile that blocks them;
+- on a host whose AppArmor blocks unprivileged user namespaces, such as Ubuntu 23.10 or later, for a Chromium not installed from the distribution's package;
+- when the service runs as root.
+
+If you cannot fix that, start Chrome without its sandbox:
+
+```json
+{
+  "noSandbox": true
+}
+```
+
+Chrome then starts with `--no-sandbox`, which removes a main protection against the pages it opens (see [Security](security.md#chromes-sandbox)). Leave it off wherever Chrome starts without it.
+
 ## Extensions
 
 To run unpacked Chrome extensions in every browser the service starts, list their folders:

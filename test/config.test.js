@@ -5,7 +5,7 @@ import { networkGrants, originGrants, parseConfig } from '../src/config.js';
 test('defaults to no private origin grants', () => {
   const config = parseConfig({});
 
-  assert.deepEqual(config, { chromePath: null, allowedOrigins: [], allowedNetworks: [], discoverDevServers: false, extensions: [] });
+  assert.deepEqual(config, { chromePath: null, allowedOrigins: [], allowedNetworks: [], discoverDevServers: false, noSandbox: false, extensions: [] });
   assert.deepEqual(originGrants(config.allowedOrigins), []);
 });
 
@@ -58,6 +58,14 @@ test('rejects network blocks that are public, too broad, or missing explicit por
 test('turns development-server discovery on only with an explicit boolean', () => {
   assert.equal(parseConfig({ discoverDevServers: true }).discoverDevServers, true);
   assert.throws(() => parseConfig({ discoverDevServers: 'yes' }), /discoverDevServers must be true or false/);
+});
+
+test('turns Chrome\'s sandbox off only with an explicit true', () => {
+  assert.equal(parseConfig({ noSandbox: true }).noSandbox, true);
+  assert.equal(parseConfig({ noSandbox: false }).noSandbox, false);
+  for (const noSandbox of ['true', 1, null]) {
+    assert.throws(() => parseConfig({ noSandbox }), /config\.noSandbox must be true or false/);
+  }
 });
 
 test('reads extension folders as a list of paths, leaving the folders themselves to the launch', () => {

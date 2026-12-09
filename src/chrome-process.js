@@ -5,8 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { connectCdp } from './cdp-client.js';
+import { PhraseError } from './phrase.js';
 
 const MINIMUM_CHROME_MAJOR_VERSION = 109;
+// What Chrome on Linux says on stderr when it cannot start its sandbox: without user
+// namespaces, under a seccomp profile or AppArmor restriction that blocks them, or as root.
+const SANDBOX_FAILURE = /No usable sandbox|Running as root without --no-sandbox|Failed to move to new namespace/;
 const SYSTEM_NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
 // The platform part of Chrome's reduced User-Agent is frozen per OS.
 const USER_AGENT_PLATFORMS = Object.freeze({
@@ -232,7 +236,7 @@ const probeVersion = async (endpoint) => {
   }
 };
 
-export const createChromeProcess = ({ chromePath = null, extensions = [], startupTimeoutMs = 15_000 } = {}) => {
+export const createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15_000 } = {}) => {
   let launchPromise = null;
   let child = null;
   let profileDir = null;
@@ -287,14 +291,27 @@ export const createChromeProcess = ({ chromePath = null, extensions = [], startu
       '--disable-component-update',
       '--disable-sync',
       '--password-store=basic',
+      ...(noSandbox ? ['--no-sandbox'] : []),
       ...extension.args,
       'about:blank',
     ], {
       env: { ...process.env },
-      stdio: ['ignore', 'ignore', 'ignore'],
+      stdio: ['ignore', 'ignore', 'pipe'],
       detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    // Chrome's stderr while it starts says why it could not; later output is drained and dropped.
+    // The sandbox line comes before stack traces that can push it out of the tail, so it is noted as it passes.
+    let stderr = '';
+    let sandboxFailed = false;
+    child.stderr.on('data', (chunk) => {
+      if (result) return;
+      stderr = `${stderr}${chunk}`.slice(-4_096);
+      sandboxFailed ||= SANDBOX_FAILURE.test(stderr);
+    });
+    // Chrome's helpers can hold the pipe open, which must not keep the service running.
+    child.stderr.unref();
+    const stderrClosed = new Promise((resolve) => child.stderr.once('close', resolve));
     let exitError = null;
     child.once('error', (error) => { exitError = new Error(`Chrome failed to spawn: ${error.message}`); });
     child.once('exit', (code, signal) => {
@@ -308,7 +325,11 @@ export const createChromeProcess = ({ chromePath = null, extensions = [], startu
     let endpoint = null;
     while (!endpoint && Date.now() < deadline) {
       if (closed) throw new Error('Chrome launch was cancelled');
-      if (exitError) throw exitError;
+      if (exitError) {
+        // Chrome's last words can still be in the pipe when its exit is seen.
+        await Promise.race([stderrClosed, wait(500)]);
+        throw sandboxFailed ? new PhraseError('error.chromeSandbox') : exitError;
+      }
       try {
         endpoint = parseEndpoint(await fs.promises.readFile(activePortPath, 'utf8'));
       } catch {}

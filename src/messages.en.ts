@@ -199,6 +199,8 @@ export const en = {
   "error.nothingForward": "There is nothing to go forward to",
   "error.noDialog": "The page has no dialog open",
   "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+  "error.chromeSandbox":
+    'Chrome could not start its sandbox. If the service runs in a container or as root, set "noSandbox": true in config.json and restart the extension',
   "error.cancelled": "Browser action was cancelled",
   "error.timeout": "The page did not respond in time",
   "error.unknown": "Unknown browser state",
