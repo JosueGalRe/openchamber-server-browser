@@ -60,7 +60,8 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 
 // Headless Chrome calls itself HeadlessChrome, and Google then refuses sign-in
 // ("This browser or app may not be secure"). The flag, unlike a per-page
-// override, also covers popups and workers and keeps the Sec-CH-UA hints.
+// override, also covers popups and workers. It empties the high-entropy client
+// hints, which each tab gets back through userAgentOverride.
 // In a VS_VERSIONINFO resource, VS_FIXEDFILEINFO starts 34 bytes after the key,
 // and the major version is the high word of its dwFileVersionMS.
 export const windowsChromeMajor = (image) => {
