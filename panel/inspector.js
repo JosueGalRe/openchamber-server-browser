@@ -1,3 +1,4 @@
+"use strict";
 (() => {
   // node_modules/@openchamber/sdk/dist/api-version.js
   var OPENCHAMBER_SDK_CHANNEL = "openchamber.sdk";
@@ -554,8 +555,8 @@
         return;
       post({ channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION, type: "generate-late-listen" });
     };
-    const emit = (listeners, value) => {
-      for (const listener of listeners) {
+    const emit = (listeners2, value) => {
+      for (const listener of listeners2) {
         try {
           listener(value);
         } catch (error) {
@@ -831,8 +832,8 @@
           processor.onaudioprocess = null;
           processor.disconnect();
           queue.clear();
-          for (const track of destination.stream.getTracks())
-            track.stop();
+          for (const track2 of destination.stream.getTracks())
+            track2.stop();
           void context.close().catch(() => void 0);
         }
       };
@@ -2198,12 +2199,12 @@ ${GUEST_UI_LOOK_CSS}`;
   var mountTabs = (root2, initial) => {
     ensureStyle(UI_CSS);
     let props = initial;
-    const track = el("div", "oc-sdk oc-sdk-tabs");
-    track.setAttribute("role", "tablist");
-    root2.append(track);
+    const track2 = el("div", "oc-sdk oc-sdk-tabs");
+    track2.setAttribute("role", "tablist");
+    root2.append(track2);
     const paint = () => {
-      clearNode(track);
-      track.dataset.track = props.trackBackground ? "true" : "false";
+      clearNode(track2);
+      track2.dataset.track = props.trackBackground ? "true" : "false";
       for (const item of props.items) {
         const tab = button("oc-sdk-tab");
         tab.setAttribute("role", "tab");
@@ -2223,7 +2224,7 @@ ${GUEST_UI_LOOK_CSS}`;
           if (item.id !== props.activeId)
             props.onChange(item.id);
         });
-        track.append(tab);
+        track2.append(tab);
       }
     };
     const onKeyDown = (event) => {
@@ -2235,12 +2236,12 @@ ${GUEST_UI_LOOK_CSS}`;
       if (next && next !== props.activeId) {
         event.preventDefault();
         props.onChange(next);
-        const tab = track.querySelector(`[data-id="${CSS.escape(next)}"]`);
+        const tab = track2.querySelector(`[data-id="${CSS.escape(next)}"]`);
         if (tab instanceof HTMLElement)
           tab.focus();
       }
     };
-    track.addEventListener("keydown", onKeyDown);
+    track2.addEventListener("keydown", onKeyDown);
     paint();
     return {
       update: (next) => {
@@ -2248,8 +2249,8 @@ ${GUEST_UI_LOOK_CSS}`;
         paint();
       },
       dispose: () => {
-        track.removeEventListener("keydown", onKeyDown);
-        track.remove();
+        track2.removeEventListener("keydown", onKeyDown);
+        track2.remove();
       }
     };
   };
@@ -2342,29 +2343,485 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
+  // src/i18n.ts
+  var LOCALES = ["en", "es"];
+  var match = (tag) => {
+    const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
+    return LOCALES.find((one) => one === base) ?? null;
+  };
+  var pickLocale = (tag) => match(tag) ?? "en";
+  var detectLocale = (hostLocale) => {
+    if (hostLocale) return pickLocale(hostLocale);
+    const browser = globalThis;
+    return (browser.navigator?.languages ?? []).map(match).find((one) => one !== null) ?? "en";
+  };
+  var current = "en";
+  var track = () => {
+  };
+  var listeners = /* @__PURE__ */ new Set();
+  var getLocale = () => {
+    track();
+    return current;
+  };
+  var setLocale = (locale) => {
+    if (locale === current) return;
+    current = locale;
+    for (const listener of listeners) listener(locale);
+  };
+  var onLocaleChange = (listener) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  var made = /* @__PURE__ */ new Map();
+  var cached = (kind, locale, options, make) => {
+    const key = `${kind} ${locale} ${JSON.stringify(options)}`;
+    if (!made.has(key)) made.set(key, make());
+    return made.get(key);
+  };
+  var formatNumber = (value, { locale = getLocale(), ...options } = {}) => cached("n", locale, options, () => new Intl.NumberFormat(locale, options)).format(value);
+  var formatDate = (at, { locale = getLocale(), ...options } = {}) => cached("d", locale, options, () => new Intl.DateTimeFormat(locale, options)).format(at);
+  var UNITS = [
+    ["second", 60],
+    ["minute", 60],
+    ["hour", 24],
+    ["day", 7],
+    ["week", 4.35],
+    ["month", 12],
+    ["year", Number.POSITIVE_INFINITY]
+  ];
+  var PLURAL = /\{(\w+), plural,((?:\s*=?\w+\s*\{(?:[^{}]|\{\w+\})*\})+)\s*\}/g;
+  var FORM = /(=?\w+)\s*\{((?:[^{}]|\{\w+\})*)\}/g;
+  var interpolate = (template, params = {}, locale = getLocale()) => template.replaceAll(PLURAL, (_, name, forms) => {
+    const count = Number(params[name]);
+    const rules = cached("p", locale, {}, () => new Intl.PluralRules(locale));
+    const found = new Map([...forms.matchAll(FORM)].map(([, which, text]) => [which, text]));
+    const form = found.get(`=${count}`) ?? found.get(rules.select(count)) ?? found.get("other");
+    return (form ?? "").replaceAll("#", `{${name}}`);
+  }).replaceAll(/\{(\w+)\}/g, (whole, name) => {
+    const value = params[name];
+    if (value === void 0) return whole;
+    return typeof value === "number" ? formatNumber(value, { locale }) : value;
+  });
+  var createTranslate = (dictionaries) => (key, params, locale = getLocale()) => interpolate(dictionaries[locale][key], params, locale);
+
+  // src/locale.js
+  var followHostLocale = (host2, redraw) => {
+    setLocale(detectLocale());
+    document.documentElement.lang = getLocale();
+    onLocaleChange((next) => {
+      document.documentElement.lang = next;
+      redraw();
+    });
+    return host2.onReady((context) => setLocale(detectLocale(context.locale)));
+  };
+  var withLocale = (request) => ({ ...request, query: { ...request.query, locale: getLocale() } });
+
+  // src/messages.en.ts
+  var en = {
+    "common.cancel": "Cancel",
+    "common.yes": "Yes",
+    "common.no": "No",
+    "nav.back": "Back",
+    "nav.forward": "Forward",
+    "nav.reload": "Reload",
+    "nav.stop": "Stop loading",
+    "dock.session": "Browser session",
+    "dock.typingField": "Text to type into the page",
+    "dock.address": "Address",
+    "dock.pages": "Pages",
+    "dock.newTab": "New tab",
+    "dock.closeTab": "Close {page}",
+    "dock.openForChat": "Open for this chat",
+    "dock.openForChatTitle": "Open a browser for {chat}",
+    "dock.project": "project",
+    "dock.selectMenusOn": "Disable visible native select menus",
+    "dock.selectMenusOff": "Show native select menus in the shared browser",
+    "dock.devtoolsOpen": "Close Chrome DevTools and show the page",
+    "dock.devtoolsClosed": "Open Chrome DevTools for this page",
+    "dock.keyboardHide": "Hide the keyboard",
+    "dock.keyboardType": "Type into the page with the keyboard",
+    "dock.keyboardTakeControl": "Tap a field in the page to take control, then type into it",
+    "dock.problems": "{errors, plural, one {# error} other {# errors}} and {warnings, plural, one {# warning} other {# warnings}} on this page.",
+    "dock.problemsHide": "Hide the list.",
+    "dock.problemsShow": "Show them under the address bar.",
+    "dock.serviceStatus": "Service returned {status}",
+    "dock.commandFailed": "Browser command failed",
+    "dock.serviceUnavailable": "Browser service unavailable",
+    "dock.typingFailed": "Typing failed",
+    "dock.copyTooLong": "This text is too long to copy from the shared browser.",
+    "dock.copySelectFirst": "Select text on the page to copy it.",
+    "dock.copyReady": "The copied text is ready.",
+    "viewport.group": "Viewport",
+    "viewport.size": "Viewport size",
+    "viewport.fit": "Fit panel",
+    "viewport.mobile": "Mobile",
+    "viewport.tablet": "Tablet",
+    "viewport.desktop": "Desktop",
+    "viewport.preset": "{name} {width} \xD7 {height}",
+    "viewport.custom": "Custom size\u2026",
+    "viewport.current": "Custom {width} \xD7 {height}",
+    "viewport.rotate": "Rotate the viewport",
+    "viewport.emulateMobile": "Emulate a mobile device",
+    "viewport.width": "Viewport width",
+    "viewport.height": "Viewport height",
+    "viewport.pixels": "A whole number of pixels up to {max}",
+    "viewport.apply": "Apply this size",
+    "viewport.agentChose": "The agent chose this viewport. Pick another size to take it over.",
+    "console.label": "Page errors and warnings",
+    "console.header": "Errors and warnings since this page loaded. Browser inspector, under Extension pages, has the full console and network.",
+    "console.list": "Errors and warnings since this page loaded",
+    "console.error": "Error",
+    "console.warning": "Warning",
+    "console.empty": "No errors or warnings since this page loaded.",
+    "dialog.label": "The page asks",
+    "dialog.answer": "Answer",
+    "dialog.ok": "OK",
+    "dialog.confirm": "The page asks you to confirm",
+    "status.ready": "Click or type in the page to take control. Enter an address and press Enter to navigate.",
+    "status.waitingForChat": "Open this chat's browser or ask the agent to use openchamber_web",
+    "status.waiting": "Ask the agent to open a page with openchamber_web",
+    "status.waitingTitle": "The browser starts with the agent's first browser action in a chat, or when you open it for the chat you are viewing.",
+    "status.youControl": "You have control of the page, so this toolbar acts on it too.",
+    "status.otherControls": "Another viewer has control of the page. The toolbar works again once they hand it back.",
+    "status.agent": "Waiting for the agent action to finish",
+    "inspector.title": "Browser inspector",
+    "inspector.starting": "Starting capture",
+    "inspector.hint": "Capture starts when you open the inspector. Closing it clears captured data.",
+    "inspector.emptyTitle": "Open a page in Server Browser to inspect it",
+    "inspector.emptyBody": "The inspector follows the tab visible in Server Browser and checks again every two seconds.",
+    "inspector.console": "Console",
+    "inspector.consoleMessages": "Console messages",
+    "inspector.runPlaceholder": "Run JavaScript in the page",
+    "inspector.runLabel": "JavaScript to run in the page",
+    "inspector.runHint": "Ctrl/Cmd+Enter to run. Enter adds a new line.",
+    "inspector.network": "Network",
+    "inspector.requests": "Captured requests",
+    "inspector.details": "Request details",
+    "inspector.method": "Method",
+    "inspector.status": "Status",
+    "inspector.url": "URL",
+    "inspector.type": "Type",
+    "inspector.size": "Size",
+    "inspector.time": "Time",
+    "inspector.filter": "Filter messages or requests",
+    "inspector.filterLabel": "Filter inspector entries",
+    "inspector.omitted": "Entries omitted: {n}",
+    "inspector.debug": "Debug",
+    "inspector.info": "Info",
+    "inspector.log": "Log",
+    "inspector.warning": "Warning",
+    "inspector.error": "Error",
+    "inspector.command": "Command",
+    "inspector.result": "Result",
+    "inspector.errorResult": "Error result",
+    "inspector.truncated": "Truncated",
+    "inspector.pending": "Pending",
+    "inspector.failed": "Failed",
+    "inspector.complete": "Complete",
+    "inspector.cached": "{type} (cache)",
+    "inspector.milliseconds": "{ms} ms",
+    "inspector.closeDetails": "Close request details",
+    "inspector.general": "General",
+    "inspector.contentType": "Content type",
+    "inspector.state": "State",
+    "inspector.duration": "Duration",
+    "inspector.transferred": "Transferred",
+    "inspector.fromCache": "From cache",
+    "inspector.failure": "Failure",
+    "inspector.unavailable": "Unavailable",
+    "inspector.noHeaders": "No headers available.",
+    "inspector.requestHeaders": "Request headers",
+    "inspector.responseHeaders": "Response headers",
+    "inspector.bodies": "Bodies",
+    "inspector.loadBodies": "Load bodies",
+    "inspector.requestBody": "Request body",
+    "inspector.responseBody": "Response body",
+    "inspector.noBody": "No body available.",
+    "inspector.previewTruncated": "Preview truncated.",
+    "inspector.bodyNotRequested": "Bodies are loaded only when you request them.",
+    "inspector.bodyUnavailable": "Bodies are no longer available for this request.",
+    "inspector.bodyUnsupported": "Body preview is not supported for this response.",
+    "inspector.noPage": "No browser page is visible",
+    "inspector.captureFailed": "Could not start capture",
+    "inspector.tryAgain": "Try again",
+    "inspector.visibleTab": "the visible tab",
+    "inspector.capturing": "Capturing {tab}",
+    "inspector.capturingNewTab": "Capturing a new tab",
+    "inspector.clear": "Clear",
+    "inspector.previous": "Previous command",
+    "inspector.next": "Next command",
+    "inspector.run": "Run",
+    "inspector.running": "Running",
+    "inspector.tooLong": "Enter JavaScript with at most {max} characters.",
+    "inspector.notCapturing": "The inspector is not capturing a page yet.",
+    "inspector.evaluationTimeout": "JavaScript timed out. The page may still be running it.",
+    "inspector.evaluationFailed": "Could not run the JavaScript. Try again.",
+    "inspector.busy": "Another command is still running, or the JavaScript is too long.",
+    "inspector.requestGone": "This request is no longer available.",
+    "inspector.requestFailed": "Could not load request details. Try again.",
+    "inspector.serviceStatus": "The browser service answered {status}",
+    "inspectorError.unavailable": "The inspector needs an open browser tab",
+    "inspectorError.invalidRequest": "The inspector request is invalid or another request is still running",
+    "inspectorError.captureGone": "This inspector capture is no longer available",
+    "inspectorError.evaluationFailed": "Could not run JavaScript in this page",
+    "inspectorError.evaluationTimeout": "JavaScript evaluation exceeded the time limit",
+    "inspectorError.requestGone": "This captured request is no longer available",
+    "inspectorError.requestFailed": "Could not read the captured request",
+    "inspectorError.captureFailed": "Could not start the browser inspector",
+    "inspectorError.agentActive": "The agent is using the browser; run JavaScript once its action finishes",
+    "section.memory": "Memory of the server's Chrome for {n, plural, one {one browser} other {# browsers}}, across all projects",
+    "section.agentWorking": "Agent working",
+    "section.youControl": "You have control",
+    "section.idle": "Idle",
+    "section.tabs": "{n, plural, one {# tab} other {# tabs}}",
+    "section.chat": "chat {id}",
+    "section.close": "Close",
+    "section.closeConfirm": "Close it?",
+    "section.noneInProject": "No browser in this project. The agent opens one with openchamber_web.",
+    "section.noneYet": "No browser yet. The agent opens one with openchamber_web.",
+    "menu.copy": "Copy",
+    "menu.paste": "Paste",
+    "notice.chromeStopped": "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
+    "error.dockLocked": "Dock controls are available only while the shared surface is idle or to the viewer in control",
+    "error.viewChanged": "The browser view changed before the dock command ran",
+    "error.dialogOpen": "The page is waiting for an answer to its dialog; answer it in the panel first",
+    "error.noScope": "No browser scope is available yet",
+    "error.scopeGone": "The selected browser scope no longer exists",
+    "error.scopeLimit": "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
+    "error.alreadyClosed": "This browser is already closed",
+    "error.tapToType": "Tap the page to take control, then type",
+    "error.tabGone": "That tab is no longer open",
+    "error.absoluteUrl": "Open an absolute http(s) URL",
+    "error.navigationFailed": "Navigation failed: {reason}",
+    "error.nothingBack": "There is nothing to go back to",
+    "error.nothingForward": "There is nothing to go forward to",
+    "error.noDialog": "The page has no dialog open",
+    "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+    "error.cancelled": "Browser action was cancelled",
+    "error.timeout": "The page did not respond in time",
+    "error.unknown": "Unknown browser state"
+  };
+
+  // src/messages.es.ts
+  var es = {
+    "common.cancel": "Cancelar",
+    "common.yes": "S\xED",
+    "common.no": "No",
+    "nav.back": "Atr\xE1s",
+    "nav.forward": "Adelante",
+    "nav.reload": "Recargar",
+    "nav.stop": "Detener la carga",
+    "dock.session": "Sesi\xF3n del navegador",
+    "dock.typingField": "Texto para escribir en la p\xE1gina",
+    "dock.address": "Direcci\xF3n",
+    "dock.pages": "P\xE1ginas",
+    "dock.newTab": "Pesta\xF1a nueva",
+    "dock.closeTab": "Cerrar {page}",
+    "dock.openForChat": "Abrir para este chat",
+    "dock.openForChatTitle": "Abrir un navegador para {chat}",
+    "dock.project": "proyecto",
+    "dock.selectMenusOn": "Desactivar los men\xFAs de selecci\xF3n nativos visibles",
+    "dock.selectMenusOff": "Mostrar los men\xFAs de selecci\xF3n nativos en el navegador compartido",
+    "dock.devtoolsOpen": "Cerrar las DevTools de Chrome y mostrar la p\xE1gina",
+    "dock.devtoolsClosed": "Abrir las DevTools de Chrome para esta p\xE1gina",
+    "dock.keyboardHide": "Ocultar el teclado",
+    "dock.keyboardType": "Escribir en la p\xE1gina con el teclado",
+    "dock.keyboardTakeControl": "Toca un campo de la p\xE1gina para tomar el control y luego escribe en \xE9l",
+    "dock.problems": "{errors, plural, one {# error} other {# errores}} y {warnings, plural, one {# aviso} other {# avisos}} en esta p\xE1gina.",
+    "dock.problemsHide": "Ocultar la lista.",
+    "dock.problemsShow": "Mostrarlos bajo la barra de direcciones.",
+    "dock.serviceStatus": "El servicio respondi\xF3 {status}",
+    "dock.commandFailed": "Fall\xF3 la orden al navegador",
+    "dock.serviceUnavailable": "El servicio del navegador no est\xE1 disponible",
+    "dock.typingFailed": "No se pudo escribir",
+    "dock.copyTooLong": "Este texto es demasiado largo para copiarlo desde el navegador compartido.",
+    "dock.copySelectFirst": "Selecciona texto en la p\xE1gina para copiarlo.",
+    "dock.copyReady": "El texto copiado est\xE1 listo.",
+    "viewport.group": "Ventana",
+    "viewport.size": "Tama\xF1o de la ventana",
+    "viewport.fit": "Ajustar al panel",
+    "viewport.mobile": "M\xF3vil",
+    "viewport.tablet": "Tableta",
+    "viewport.desktop": "Escritorio",
+    "viewport.preset": "{name} {width} \xD7 {height}",
+    "viewport.custom": "Otro tama\xF1o\u2026",
+    "viewport.current": "Otro: {width} \xD7 {height}",
+    "viewport.rotate": "Girar la ventana",
+    "viewport.emulateMobile": "Emular un dispositivo m\xF3vil",
+    "viewport.width": "Ancho de la ventana",
+    "viewport.height": "Alto de la ventana",
+    "viewport.pixels": "Un n\xFAmero entero de p\xEDxeles hasta {max}",
+    "viewport.apply": "Aplicar este tama\xF1o",
+    "viewport.agentChose": "El agente eligi\xF3 este tama\xF1o. Elige otro para tomarlo t\xFA.",
+    "console.label": "Errores y avisos de la p\xE1gina",
+    "console.header": "Errores y avisos desde que carg\xF3 esta p\xE1gina. Browser inspector, en P\xE1ginas de extensiones, tiene la consola y la red completas.",
+    "console.list": "Errores y avisos desde que carg\xF3 esta p\xE1gina",
+    "console.error": "Error",
+    "console.warning": "Aviso",
+    "console.empty": "Ning\xFAn error ni aviso desde que carg\xF3 esta p\xE1gina.",
+    "dialog.label": "La p\xE1gina pregunta",
+    "dialog.answer": "Respuesta",
+    "dialog.ok": "Aceptar",
+    "dialog.confirm": "La p\xE1gina te pide confirmar",
+    "status.ready": "Haz clic o escribe en la p\xE1gina para tomar el control. Escribe una direcci\xF3n y pulsa Intro para ir a ella.",
+    "status.waitingForChat": "Abre el navegador de este chat o pide al agente que use openchamber_web",
+    "status.waiting": "Pide al agente que abra una p\xE1gina con openchamber_web",
+    "status.waitingTitle": "El navegador arranca con la primera acci\xF3n del agente en un chat, o cuando lo abres para el chat que est\xE1s viendo.",
+    "status.youControl": "Tienes el control de la p\xE1gina, as\xED que esta barra tambi\xE9n act\xFAa sobre ella.",
+    "status.otherControls": "Otra persona tiene el control de la p\xE1gina. La barra vuelve a funcionar cuando lo devuelva.",
+    "status.agent": "Esperando a que termine la acci\xF3n del agente",
+    "inspector.title": "Inspector del navegador",
+    "inspector.starting": "Iniciando la captura",
+    "inspector.hint": "La captura empieza al abrir el inspector. Al cerrarlo se borra lo capturado.",
+    "inspector.emptyTitle": "Abre una p\xE1gina en Server Browser para inspeccionarla",
+    "inspector.emptyBody": "El inspector sigue la pesta\xF1a visible en Server Browser y vuelve a revisar cada dos segundos.",
+    "inspector.console": "Consola",
+    "inspector.consoleMessages": "Mensajes de la consola",
+    "inspector.runPlaceholder": "Ejecuta JavaScript en la p\xE1gina",
+    "inspector.runLabel": "JavaScript para ejecutar en la p\xE1gina",
+    "inspector.runHint": "Ctrl/Cmd+Intro para ejecutar. Intro a\xF1ade una l\xEDnea.",
+    "inspector.network": "Red",
+    "inspector.requests": "Solicitudes capturadas",
+    "inspector.details": "Detalles de la solicitud",
+    "inspector.method": "M\xE9todo",
+    "inspector.status": "Estado",
+    "inspector.url": "URL",
+    "inspector.type": "Tipo",
+    "inspector.size": "Tama\xF1o",
+    "inspector.time": "Tiempo",
+    "inspector.filter": "Filtrar mensajes o solicitudes",
+    "inspector.filterLabel": "Filtrar las entradas del inspector",
+    "inspector.omitted": "Entradas omitidas: {n}",
+    "inspector.debug": "Depuraci\xF3n",
+    "inspector.info": "Info",
+    "inspector.log": "Log",
+    "inspector.warning": "Aviso",
+    "inspector.error": "Error",
+    "inspector.command": "Orden",
+    "inspector.result": "Resultado",
+    "inspector.errorResult": "Resultado con error",
+    "inspector.truncated": "Recortado",
+    "inspector.pending": "Pendiente",
+    "inspector.failed": "Fallida",
+    "inspector.complete": "Completa",
+    "inspector.cached": "{type} (cach\xE9)",
+    "inspector.milliseconds": "{ms} ms",
+    "inspector.closeDetails": "Cerrar los detalles de la solicitud",
+    "inspector.general": "General",
+    "inspector.contentType": "Tipo de contenido",
+    "inspector.state": "Situaci\xF3n",
+    "inspector.duration": "Duraci\xF3n",
+    "inspector.transferred": "Transferido",
+    "inspector.fromCache": "De la cach\xE9",
+    "inspector.failure": "Fallo",
+    "inspector.unavailable": "No disponible",
+    "inspector.noHeaders": "No hay encabezados.",
+    "inspector.requestHeaders": "Encabezados de la solicitud",
+    "inspector.responseHeaders": "Encabezados de la respuesta",
+    "inspector.bodies": "Cuerpos",
+    "inspector.loadBodies": "Cargar los cuerpos",
+    "inspector.requestBody": "Cuerpo de la solicitud",
+    "inspector.responseBody": "Cuerpo de la respuesta",
+    "inspector.noBody": "No hay cuerpo.",
+    "inspector.previewTruncated": "Vista previa recortada.",
+    "inspector.bodyNotRequested": "Los cuerpos se cargan solo cuando los pides.",
+    "inspector.bodyUnavailable": "Los cuerpos de esta solicitud ya no est\xE1n disponibles.",
+    "inspector.bodyUnsupported": "No se puede previsualizar el cuerpo de esta respuesta.",
+    "inspector.noPage": "No hay ninguna p\xE1gina del navegador visible",
+    "inspector.captureFailed": "No se pudo iniciar la captura",
+    "inspector.tryAgain": "Reintentar",
+    "inspector.visibleTab": "la pesta\xF1a visible",
+    "inspector.capturing": "Capturando {tab}",
+    "inspector.capturingNewTab": "Capturando una pesta\xF1a nueva",
+    "inspector.clear": "Limpiar",
+    "inspector.previous": "Orden anterior",
+    "inspector.next": "Orden siguiente",
+    "inspector.run": "Ejecutar",
+    "inspector.running": "Ejecutando",
+    "inspector.tooLong": "Escribe JavaScript de {max} caracteres como m\xE1ximo.",
+    "inspector.notCapturing": "El inspector todav\xEDa no est\xE1 capturando una p\xE1gina.",
+    "inspector.evaluationTimeout": "El JavaScript super\xF3 el tiempo. Puede que la p\xE1gina a\xFAn lo est\xE9 ejecutando.",
+    "inspector.evaluationFailed": "No se pudo ejecutar el JavaScript. Int\xE9ntalo de nuevo.",
+    "inspector.busy": "Otra orden sigue en curso, o el JavaScript es demasiado largo.",
+    "inspector.requestGone": "Esta solicitud ya no est\xE1 disponible.",
+    "inspector.requestFailed": "No se pudieron cargar los detalles de la solicitud. Int\xE9ntalo de nuevo.",
+    "inspector.serviceStatus": "El servicio del navegador respondi\xF3 {status}",
+    "inspectorError.unavailable": "El inspector necesita una pesta\xF1a abierta del navegador",
+    "inspectorError.invalidRequest": "La solicitud al inspector no es v\xE1lida u otra solicitud sigue en curso",
+    "inspectorError.captureGone": "Esta captura del inspector ya no est\xE1 disponible",
+    "inspectorError.evaluationFailed": "No se pudo ejecutar JavaScript en esta p\xE1gina",
+    "inspectorError.evaluationTimeout": "La evaluaci\xF3n de JavaScript super\xF3 el tiempo l\xEDmite",
+    "inspectorError.requestGone": "Esta solicitud capturada ya no est\xE1 disponible",
+    "inspectorError.requestFailed": "No se pudo leer la solicitud capturada",
+    "inspectorError.captureFailed": "No se pudo iniciar el inspector del navegador",
+    "inspectorError.agentActive": "El agente est\xE1 usando el navegador; ejecuta JavaScript cuando termine su acci\xF3n",
+    "section.memory": "Memoria del Chrome del servidor para {n, plural, one {un navegador} other {# navegadores}}, en todos los proyectos",
+    "section.agentWorking": "El agente trabaja",
+    "section.youControl": "Tienes el control",
+    "section.idle": "Inactivo",
+    "section.tabs": "{n, plural, one {# pesta\xF1a} other {# pesta\xF1as}}",
+    "section.chat": "chat {id}",
+    "section.close": "Cerrar",
+    "section.closeConfirm": "\xBFCerrarlo?",
+    "section.noneInProject": "Ning\xFAn navegador en este proyecto. El agente abre uno con openchamber_web.",
+    "section.noneYet": "Todav\xEDa no hay navegador. El agente abre uno con openchamber_web.",
+    "menu.copy": "Copiar",
+    "menu.paste": "Pegar",
+    "notice.chromeStopped": "Chrome se detuvo inesperadamente. La pr\xF3xima acci\xF3n del navegador en este chat abre uno nuevo.",
+    "error.dockLocked": "Los controles de la barra solo funcionan mientras nadie usa la superficie compartida, o para quien tiene el control",
+    "error.viewChanged": "La vista del navegador cambi\xF3 antes de que se ejecutara la orden",
+    "error.dialogOpen": "La p\xE1gina espera una respuesta a su di\xE1logo; resp\xF3ndelo primero en el panel",
+    "error.noScope": "Todav\xEDa no hay ning\xFAn navegador disponible",
+    "error.scopeGone": "El navegador elegido ya no existe",
+    "error.scopeLimit": "El l\xEDmite de navegadores ({max}) est\xE1 ocupado por chats activos en el \xFAltimo minuto; int\xE9ntalo de nuevo en un momento",
+    "error.alreadyClosed": "Este navegador ya est\xE1 cerrado",
+    "error.tapToType": "Toca la p\xE1gina para tomar el control y luego escribe",
+    "error.tabGone": "Esa pesta\xF1a ya no est\xE1 abierta",
+    "error.absoluteUrl": "Abre una URL http(s) absoluta",
+    "error.navigationFailed": "Fall\xF3 la navegaci\xF3n: {reason}",
+    "error.nothingBack": "No hay nada a lo que volver",
+    "error.nothingForward": "No hay nada a lo que avanzar",
+    "error.noDialog": "La p\xE1gina no tiene ning\xFAn di\xE1logo abierto",
+    "error.chromeStopped": "El Chrome de este chat se detuvo inesperadamente; repite la acci\xF3n para abrir un navegador nuevo",
+    "error.cancelled": "Se cancel\xF3 la acci\xF3n del navegador",
+    "error.timeout": "La p\xE1gina no respondi\xF3 a tiempo",
+    "error.unknown": "Estado del navegador desconocido"
+  };
+
+  // src/messages.ts
+  var t = createTranslate({ en, es });
+
   // src/inspector-page.js
   var host = connectHost();
   var root = document.querySelector("#root");
   if (!root) throw new Error("Missing inspector root");
+  var relabels = [];
+  var translated = (apply) => {
+    relabels.push(apply);
+    apply();
+  };
+  followHostLocale(host, () => {
+    for (const apply of relabels) apply();
+  });
   var POLL_MS = 500;
   var RETRY_MS = 2e3;
   var MAX_CONSOLE_ROWS = 1e3;
   var MAX_NETWORK_ROWS = 500;
   var MAX_EXPRESSION_CHARS = 16e3;
-  var LEVELS = Object.freeze({ debug: "Debug", info: "Info", log: "Log", warning: "Warning", error: "Error" });
+  var LEVELS = Object.freeze({ debug: "inspector.debug", info: "inspector.info", log: "inspector.log", warning: "inspector.warning", error: "inspector.error" });
   var EVALUATION_ERRORS = Object.freeze({
-    EVALUATION_TIMEOUT: "JavaScript timed out. The page may still be running it.",
-    EVALUATION_FAILED: "Could not run the JavaScript. Try again.",
-    INVALID_REQUEST: "Another command is still running, or the JavaScript is too long."
+    EVALUATION_TIMEOUT: "inspector.evaluationTimeout",
+    EVALUATION_FAILED: "inspector.evaluationFailed",
+    INVALID_REQUEST: "inspector.busy"
   });
   var REQUEST_ERRORS = Object.freeze({
-    REQUEST_GONE: "This request is no longer available.",
-    REQUEST_FAILED: "Could not load request details. Try again."
+    REQUEST_GONE: "inspector.requestGone",
+    REQUEST_FAILED: "inspector.requestFailed"
   });
   var BODY_STATES = Object.freeze({
-    "not-requested": "Bodies are loaded only when you request them.",
-    unavailable: "Bodies are no longer available for this request.",
-    unsupported: "Body preview is not supported for this response."
+    "not-requested": "inspector.bodyNotRequested",
+    unavailable: "inspector.bodyUnavailable",
+    unsupported: "inspector.bodyUnsupported"
   });
   var element = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -2373,19 +2830,19 @@ ${GUEST_UI_LOOK_CSS}`;
     return node;
   };
   var call = async (method, path, { query, body: body2 } = {}) => {
-    const result = await host.serviceRequest({
+    const result = await host.serviceRequest(withLocale({
       method,
       path,
       ...query ? { query } : {},
       ...body2 === void 0 ? {} : { body: JSON.stringify(body2) }
-    });
+    }));
     let value = null;
     try {
       value = JSON.parse(result.body);
     } catch {
     }
     if (result.status === 200) return value;
-    throw Object.assign(new Error(value?.error ?? `The browser service answered ${result.status}`), { code: value?.code ?? "SERVICE_ERROR" });
+    throw Object.assign(new Error(value?.error ?? t("inspector.serviceStatus", { status: result.status })), { code: value?.code ?? "SERVICE_ERROR" });
   };
   var lastSegment = (url) => {
     try {
@@ -2397,68 +2854,79 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var formatBytes = (bytes) => {
     if (!Number.isFinite(bytes)) return "";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes < 1024) return `${formatNumber(bytes)} B`;
+    const tenth = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+    if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, tenth)} KB`;
+    return `${formatNumber(bytes / (1024 * 1024), tenth)} MB`;
   };
-  var formatTime = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour12: false });
+  var formatTime = (timestamp) => formatDate(timestamp, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   var header = element("header", "header");
   var titleRow = element("div", "title-row");
-  var status = element("p", "status", "Starting capture");
+  var status = element("p", "status");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  titleRow.append(element("h1", "", "Browser inspector"), status);
+  var heading = element("h1", "");
+  titleRow.append(heading, status);
   var toolbar = element("div", "toolbar");
   var tabsHost = element("div");
   var filterHost = element("div", "filter");
   var clearHost = element("div");
   var dropped = element("span", "dropped");
   toolbar.append(tabsHost, filterHost, clearHost, dropped);
-  var hint = element("p", "hint", "Capture starts when you open the inspector. Closing it clears captured data.");
+  var hint = element("p", "hint");
   header.append(titleRow, toolbar, hint);
   var bannerHost = element("div", "banner");
   var body = element("main", "body");
   var emptyHost = element("div", "empty");
   emptyHost.hidden = true;
-  mountEmpty(emptyHost, {
-    title: "Open a page in Server Browser to inspect it",
-    body: "The inspector follows the tab visible in Server Browser and checks again every two seconds."
-  });
+  var emptyState = mountEmpty(emptyHost, { title: "", body: "" });
   var consoleView = element("section", "view console-view");
-  consoleView.setAttribute("aria-label", "Console");
   var consoleList = element("div", "console-list");
   consoleList.setAttribute("role", "log");
-  consoleList.setAttribute("aria-label", "Console messages");
   var repl = element("form", "repl");
   var expressionInput = element("textarea", "mono");
   expressionInput.rows = 2;
-  expressionInput.placeholder = "Run JavaScript in the page";
   expressionInput.spellcheck = false;
-  expressionInput.setAttribute("aria-label", "JavaScript to run in the page");
   var replError = element("p", "repl-error");
   replError.setAttribute("role", "alert");
   var replActions = element("div", "repl-actions");
   var previousHost = element("div");
   var nextHost = element("div");
   var runHost = element("div");
-  replActions.append(previousHost, nextHost, runHost, element("p", "hint", "Ctrl/Cmd+Enter to run. Enter adds a new line."));
+  var runHint = element("p", "hint");
+  replActions.append(previousHost, nextHost, runHost, runHint);
   repl.append(expressionInput, replError, replActions);
   consoleView.append(consoleList, repl);
   var networkView = element("section", "view network-view");
-  networkView.setAttribute("aria-label", "Network");
   networkView.hidden = true;
   var networkLayout = element("div", "network-layout");
   var networkList = element("div", "network-list");
   networkList.tabIndex = 0;
   networkList.setAttribute("role", "listbox");
-  networkList.setAttribute("aria-label", "Captured requests");
   var networkHead = element("div", "network-head");
   networkHead.setAttribute("aria-hidden", "true");
-  for (const label of ["Method", "Status", "URL", "Type", "Size", "Time"]) networkHead.append(element("span", "", label));
+  var columns = ["inspector.method", "inspector.status", "inspector.url", "inspector.type", "inspector.size", "inspector.time"];
+  for (const label of columns) networkHead.append(element("span", "", label));
   networkList.append(networkHead);
   var details = element("aside", "details");
   details.hidden = true;
-  details.setAttribute("aria-label", "Request details");
+  translated(() => {
+    document.title = t("inspector.title");
+    heading.textContent = t("inspector.title");
+    hint.textContent = t("inspector.hint");
+    emptyState.update({ title: t("inspector.emptyTitle"), body: t("inspector.emptyBody") });
+    consoleView.setAttribute("aria-label", t("inspector.console"));
+    consoleList.setAttribute("aria-label", t("inspector.consoleMessages"));
+    expressionInput.placeholder = t("inspector.runPlaceholder");
+    expressionInput.setAttribute("aria-label", t("inspector.runLabel"));
+    runHint.textContent = t("inspector.runHint");
+    networkView.setAttribute("aria-label", t("inspector.network"));
+    networkList.setAttribute("aria-label", t("inspector.requests"));
+    columns.forEach((label, index) => {
+      networkHead.children[index].textContent = t(label);
+    });
+    details.setAttribute("aria-label", t("inspector.details"));
+  });
   networkLayout.append(networkList, details);
   networkView.append(networkLayout);
   body.append(emptyHost, consoleView, networkView);
@@ -2482,7 +2950,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var history = [];
   var historyIndex = 0;
   var tabs = mountTabs(tabsHost, {
-    items: [{ id: "console", label: "Console", count: 0 }, { id: "network", label: "Network", count: 0 }],
+    items: [{ id: "console", label: t("inspector.console"), count: 0 }, { id: "network", label: t("inspector.network"), count: 0 }],
     activeId: view,
     onChange: (next) => {
       view = next;
@@ -2494,8 +2962,8 @@ ${GUEST_UI_LOOK_CSS}`;
   });
   var filterField = mountSearchField(filterHost, {
     value: "",
-    placeholder: "Filter messages or requests",
-    label: "Filter inspector entries",
+    placeholder: t("inspector.filter"),
+    label: t("inspector.filterLabel"),
     onChange: (value) => {
       filter = value.trim().toLowerCase();
       filterField.update({ value });
@@ -2511,23 +2979,41 @@ ${GUEST_UI_LOOK_CSS}`;
       tabCounts = counts;
       const focusedId = tabsHost.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       tabs.update({ items: [
-        { id: "console", label: "Console", count: consoleCount },
-        { id: "network", label: "Network", count: networkRows.size }
+        { id: "console", label: t("inspector.console"), count: consoleCount },
+        { id: "network", label: t("inspector.network"), count: networkRows.size }
       ] });
       for (const tab of tabsHost.querySelectorAll('[role="tab"]')) if (tab.dataset.id === focusedId) tab.focus();
     }
     const omitted = view === "console" ? droppedConsole : droppedNetwork;
-    dropped.textContent = omitted > 0 ? `Entries omitted: ${omitted}` : "";
+    dropped.textContent = omitted > 0 ? t("inspector.omitted", { n: omitted }) : "";
   };
+  var statusText = () => t("inspector.starting");
   var setStatus = (text) => {
     if (Date.now() < noticeUntil) return;
-    status.textContent = text;
+    statusText = text;
+    status.textContent = text();
   };
   var banner = null;
+  var bannerProps = null;
   var showBanner = (props) => {
     banner?.dispose();
-    banner = props ? mountBanner(bannerHost, props) : null;
+    bannerProps = props;
+    banner = props ? mountBanner(bannerHost, props()) : null;
   };
+  var say = (node, key) => {
+    node.dataset.say = key;
+    node.textContent = t(key);
+    return node;
+  };
+  translated(() => {
+    status.textContent = statusText();
+    filterField.update({ placeholder: t("inspector.filter"), label: t("inspector.filterLabel") });
+    tabCounts = "";
+    renderCounts();
+    if (bannerProps) showBanner(bannerProps);
+    for (const node of consoleList.querySelectorAll("[data-say]")) node.textContent = t(node.dataset.say);
+    for (const node of consoleList.querySelectorAll("[data-say-label]")) node.setAttribute("aria-label", t(node.dataset.sayLabel));
+  });
   var showEmpty = (empty) => {
     emptyHost.hidden = !empty;
     consoleView.hidden = empty || view !== "console";
@@ -2539,12 +3025,16 @@ ${GUEST_UI_LOOK_CSS}`;
     const kind = row.kind ?? "message";
     item.dataset.kind = kind;
     item.dataset.level = row.isError ? "error" : row.level ?? "log";
-    const label = kind === "command" ? "\u203A" : kind === "result" ? "\u2039" : LEVELS[row.level] ?? "Log";
-    const level = element("span", "level", label);
-    if (kind !== "message") level.setAttribute("aria-label", kind === "command" ? "Command" : row.isError ? "Error result" : "Result");
+    const level = element("span", "level");
+    if (kind === "message") say(level, LEVELS[row.level] ?? LEVELS.log);
+    else {
+      level.textContent = kind === "command" ? "\u203A" : "\u2039";
+      level.dataset.sayLabel = kind === "command" ? "inspector.command" : row.isError ? "inspector.errorResult" : "inspector.result";
+      level.setAttribute("aria-label", t(level.dataset.sayLabel));
+    }
     const text = element("pre", "text mono", row.text);
     const meta = element("span", "meta");
-    if (row.truncated) meta.append(element("span", "tag", "Truncated"));
+    if (row.truncated) meta.append(say(element("span", "tag"), "inspector.truncated"));
     if (row.source) {
       const source = element("span", "", `${lastSegment(row.source)}${Number.isInteger(row.line) ? `:${row.line + 1}` : ""}`);
       source.title = row.source;
@@ -2564,19 +3054,20 @@ ${row.source ?? ""}`.toLowerCase();
     consoleCount = 0;
   };
   var statusLabel = (row) => {
-    if (row.state === "pending") return "Pending";
-    if (row.state === "failed") return "Failed";
+    if (row.state === "pending") return t("inspector.pending");
+    if (row.state === "failed") return t("inspector.failed");
     return row.status === null ? "" : String(row.status);
   };
+  var milliseconds = (duration) => Number.isFinite(duration) ? t("inspector.milliseconds", { ms: Math.round(duration) }) : "";
   var renderNetworkRow = (entry) => {
     const { row } = entry;
     const cells = [
       element("span", "mono", row.method),
       element("span", "status", statusLabel(row)),
       element("span", "mono", row.url),
-      element("span", "", row.fromCache ? `${row.resourceType} (cache)` : row.resourceType),
+      element("span", "", row.fromCache ? t("inspector.cached", { type: row.resourceType }) : row.resourceType),
       element("span", "numeric", formatBytes(row.encodedBytes)),
-      element("span", "numeric", Number.isFinite(row.durationMs) ? `${Math.round(row.durationMs)} ms` : "")
+      element("span", "numeric", milliseconds(row.durationMs))
     ];
     cells[1].title = row.failureText ?? row.statusText ?? "";
     cells[2].title = row.url;
@@ -2620,8 +3111,10 @@ ${row.source ?? ""}`.toLowerCase();
   var detailsTitle = element("h2", "mono");
   var closeDetailsButton = element("button", "icon-button", "\u2715");
   closeDetailsButton.type = "button";
-  closeDetailsButton.title = "Close request details";
-  closeDetailsButton.setAttribute("aria-label", closeDetailsButton.title);
+  translated(() => {
+    closeDetailsButton.title = t("inspector.closeDetails");
+    closeDetailsButton.setAttribute("aria-label", closeDetailsButton.title);
+  });
   var detailsHead = element("div", "details-head");
   detailsHead.append(detailsTitle, closeDetailsButton);
   details.append(detailsHead, generalSection, requestHeadersSection, responseHeadersSection, bodiesSection);
@@ -2632,27 +3125,28 @@ ${row.source ?? ""}`.toLowerCase();
   };
   var renderGeneral = (row) => {
     detailsTitle.textContent = row.url;
-    generalSection.replaceChildren(element("h3", "", "General"), pairs([
-      ["Method", row.method],
-      ["URL", row.url],
-      ["Status", row.status === null ? statusLabel(row) : `${row.status} ${row.statusText}`.trim()],
-      ["Type", row.resourceType || "Unavailable"],
-      ["Content type", row.mimeType || "Unavailable"],
-      ["State", row.state === "complete" ? "Complete" : row.state === "failed" ? "Failed" : "Pending"],
-      ["Duration", Number.isFinite(row.durationMs) ? `${Math.round(row.durationMs)} ms` : "Unavailable"],
-      ["Transferred", formatBytes(row.encodedBytes) || "Unavailable"],
-      ["From cache", row.fromCache ? "Yes" : "No"],
-      ...row.failureText ? [["Failure", row.failureText]] : []
+    const unavailable = t("inspector.unavailable");
+    generalSection.replaceChildren(element("h3", "", t("inspector.general")), pairs([
+      [t("inspector.method"), row.method],
+      [t("inspector.url"), row.url],
+      [t("inspector.status"), row.status === null ? statusLabel(row) : `${row.status} ${row.statusText}`.trim()],
+      [t("inspector.type"), row.resourceType || unavailable],
+      [t("inspector.contentType"), row.mimeType || unavailable],
+      [t("inspector.state"), t(row.state === "complete" ? "inspector.complete" : row.state === "failed" ? "inspector.failed" : "inspector.pending")],
+      [t("inspector.duration"), milliseconds(row.durationMs) || unavailable],
+      [t("inspector.transferred"), formatBytes(row.encodedBytes) || unavailable],
+      [t("inspector.fromCache"), t(row.fromCache ? "common.yes" : "common.no")],
+      ...row.failureText ? [[t("inspector.failure"), row.failureText]] : []
     ]));
   };
   var headerSection = (section, title, headers) => {
-    section.replaceChildren(element("h3", "", title), headers.length ? pairs(headers.map(({ name, value }) => [name, value])) : element("p", "note", "No headers available."));
+    section.replaceChildren(element("h3", "", title), headers.length ? pairs(headers.map(({ name, value }) => [name, value])) : element("p", "note", t("inspector.noHeaders")));
   };
   var renderBodies = (result, loading = false) => {
     const load = element("div");
-    bodiesSection.replaceChildren(element("h3", "", "Bodies"), load);
+    bodiesSection.replaceChildren(element("h3", "", t("inspector.bodies")), load);
     mountButton(load, {
-      label: "Load bodies",
+      label: t("inspector.loadBodies"),
       size: "sm",
       variant: "outline",
       loading,
@@ -2661,14 +3155,14 @@ ${row.source ?? ""}`.toLowerCase();
     });
     if (!result) return;
     if (result.bodyState !== "available") {
-      bodiesSection.append(element("p", "note", BODY_STATES[result.bodyState] ?? ""));
+      bodiesSection.append(element("p", "note", BODY_STATES[result.bodyState] ? t(BODY_STATES[result.bodyState]) : ""));
       return;
     }
-    for (const [label, text] of [["Request body", result.requestBody], ["Response body", result.responseBody]]) {
-      bodiesSection.append(element("h3", "", label));
-      bodiesSection.append(text === null ? element("p", "note", "No body available.") : element("pre", "body-text mono", text));
+    for (const [label, text] of [["inspector.requestBody", result.requestBody], ["inspector.responseBody", result.responseBody]]) {
+      bodiesSection.append(element("h3", "", t(label)));
+      bodiesSection.append(text === null ? element("p", "note", t("inspector.noBody")) : element("pre", "body-text mono", text));
     }
-    if (result.truncated) bodiesSection.append(element("p", "note", "Preview truncated."));
+    if (result.truncated) bodiesSection.append(element("p", "note", t("inspector.previewTruncated")));
   };
   var loadDetails = async (entryId, includeBody) => {
     const token = ++detailsToken;
@@ -2676,13 +3170,13 @@ ${row.source ?? ""}`.toLowerCase();
     try {
       const result = await call("POST", "/inspector/request", { body: { captureId, entryId, includeBody } });
       if (token !== detailsToken || selectedRequest !== entryId) return;
-      headerSection(requestHeadersSection, "Request headers", result.requestHeaders);
-      headerSection(responseHeadersSection, "Response headers", result.responseHeaders);
+      headerSection(requestHeadersSection, t("inspector.requestHeaders"), result.requestHeaders);
+      headerSection(responseHeadersSection, t("inspector.responseHeaders"), result.responseHeaders);
       renderBodies(result);
     } catch (error) {
       if (token !== detailsToken || selectedRequest !== entryId) return;
       renderBodies(null);
-      bodiesSection.append(element("p", "note", REQUEST_ERRORS[error.code] ?? error.message));
+      bodiesSection.append(element("p", "note", REQUEST_ERRORS[error.code] ? t(REQUEST_ERRORS[error.code]) : error.message));
     }
   };
   var selectRequest = (entryId) => {
@@ -2709,6 +3203,10 @@ ${row.source ?? ""}`.toLowerCase();
     networkLayout.classList.remove("with-details");
     networkList.removeAttribute("aria-activedescendant");
   }
+  translated(() => {
+    for (const entry of networkRows.values()) renderNetworkRow(entry);
+    if (selectedRequest) selectRequest(selectedRequest);
+  });
   closeDetailsButton.addEventListener("click", () => {
     closeDetails();
     networkList.focus();
@@ -2758,15 +3256,20 @@ ${row.source ?? ""}`.toLowerCase();
     } catch (error) {
       if (error.code === "UNAVAILABLE") {
         showEmpty(true);
-        setStatus("No browser page is visible");
+        setStatus(() => t("inspector.noPage"));
         schedule(RETRY_MS);
       } else if (error.code === "CAPTURE_FAILED") {
-        setStatus(error.message);
-        showBanner({ tone: "error", title: "Could not start capture", body: error.message, action: { label: "Try again", onClick: () => {
-          void startCapture();
-        } } });
+        setStatus(() => error.message);
+        showBanner(() => ({
+          tone: "error",
+          title: t("inspector.captureFailed"),
+          body: error.message,
+          action: { label: t("inspector.tryAgain"), onClick: () => {
+            void startCapture();
+          } }
+        }));
       } else {
-        setStatus(error.message);
+        setStatus(() => error.message);
         schedule(RETRY_MS);
       }
     } finally {
@@ -2790,22 +3293,23 @@ ${row.source ?? ""}`.toLowerCase();
       consoleCount += batch.console.length;
       for (const row of batch.network) upsertNetwork(row);
       renderCounts();
-      tabLabel = batch.tab?.title || batch.tab?.url || "the visible tab";
-      setStatus(`Capturing ${tabLabel}`);
+      tabLabel = batch.tab?.title || batch.tab?.url || "";
+      setStatus(() => t("inspector.capturing", { tab: tabLabel || t("inspector.visibleTab") }));
       if (batch.more) next = 0;
     } catch (error) {
       if (error.code === "CAPTURE_GONE") {
         captureId = null;
-        status.textContent = "Capturing a new tab";
+        statusText = () => t("inspector.capturingNewTab");
+        status.textContent = statusText();
         noticeUntil = Date.now() + 2e3;
         next = 0;
       } else if (error.code === "UNAVAILABLE") {
         captureId = null;
         showEmpty(true);
-        setStatus("No browser page is visible");
+        setStatus(() => t("inspector.noPage"));
         next = RETRY_MS;
       } else {
-        setStatus(error.message);
+        setStatus(() => error.message);
         next = RETRY_MS;
       }
     } finally {
@@ -2813,8 +3317,8 @@ ${row.source ?? ""}`.toLowerCase();
     }
     schedule(next);
   }
-  mountButton(clearHost, {
-    label: "Clear",
+  var clearButton = mountButton(clearHost, {
+    label: t("inspector.clear"),
     size: "sm",
     variant: "ghost",
     onClick: () => {
@@ -2834,25 +3338,31 @@ ${row.source ?? ""}`.toLowerCase();
     expressionInput.value = history[historyIndex] ?? "";
     expressionInput.focus();
   };
-  mountButton(previousHost, { label: "Previous command", size: "sm", variant: "ghost", onClick: () => recall(-1) });
-  mountButton(nextHost, { label: "Next command", size: "sm", variant: "ghost", onClick: () => recall(1) });
-  var runButton = mountButton(runHost, { label: "Run", size: "sm", onClick: () => {
+  var previousButton = mountButton(previousHost, { label: t("inspector.previous"), size: "sm", variant: "ghost", onClick: () => recall(-1) });
+  var nextButton = mountButton(nextHost, { label: t("inspector.next"), size: "sm", variant: "ghost", onClick: () => recall(1) });
+  var runButton = mountButton(runHost, { label: t("inspector.run"), size: "sm", onClick: () => {
     void run();
   } });
+  translated(() => {
+    clearButton.update({ label: t("inspector.clear") });
+    previousButton.update({ label: t("inspector.previous") });
+    nextButton.update({ label: t("inspector.next") });
+    runButton.update({ label: t(running ? "inspector.running" : "inspector.run") });
+  });
   async function run() {
     const expression = expressionInput.value;
     replError.textContent = "";
     if (running || !expression.trim()) return;
     if (expression.length > MAX_EXPRESSION_CHARS) {
-      replError.textContent = "Enter JavaScript with at most 16,000 characters.";
+      replError.textContent = t("inspector.tooLong", { max: MAX_EXPRESSION_CHARS });
       return;
     }
     if (!captureId) {
-      replError.textContent = "The inspector is not capturing a page yet.";
+      replError.textContent = t("inspector.notCapturing");
       return;
     }
     running = true;
-    runButton.update({ label: "Running", loading: true });
+    runButton.update({ label: t("inspector.running"), loading: true });
     history.push(expression);
     historyIndex = history.length;
     appendConsole({ kind: "command", text: expression });
@@ -2861,10 +3371,10 @@ ${row.source ?? ""}`.toLowerCase();
       appendConsole({ kind: "result", text: result.text, isError: result.isError, truncated: result.truncated });
       expressionInput.value = "";
     } catch (error) {
-      appendConsole({ kind: "result", isError: true, text: EVALUATION_ERRORS[error.code] ?? error.message });
+      appendConsole({ kind: "result", isError: true, text: EVALUATION_ERRORS[error.code] ? t(EVALUATION_ERRORS[error.code]) : error.message });
     } finally {
       running = false;
-      runButton.update({ label: "Run", loading: false });
+      runButton.update({ label: t("inspector.run"), loading: false });
     }
   }
   expressionInput.addEventListener("keydown", (event) => {

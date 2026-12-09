@@ -33,7 +33,10 @@ import {
 } from '@openchamber/sdk';
 import { readMenuTheme } from './context-menu.js';
 import { checkHandbackWait, startHandbackWait } from './handback-wait.js';
+import { pickLocale } from './i18n.ts';
 import { InspectorError } from './inspector.js';
+import { t } from './messages.ts';
+import { PhraseError } from './phrase.js';
 import { createStatusSection } from './status-section.js';
 import { MAX_VIEWPORT_DIMENSION } from './viewports.js';
 
@@ -90,11 +93,13 @@ const queryInteger = (url, name, fallback, maximum) => {
   return Number.isSafeInteger(value) && value <= maximum ? value : null;
 };
 
-const errorMessage = (error) => {
-  if (error instanceof DOMException && error.name === 'AbortError') return 'Browser action was cancelled';
-  if (error instanceof DOMException && error.name === 'TimeoutError') return 'The page did not respond in time';
+// English for the agent; the dock, the inspector and the status section pass their request's locale.
+const errorMessage = (error, locale = 'en') => {
+  if (error instanceof PhraseError) return error.say(locale);
+  if (error instanceof DOMException && error.name === 'AbortError') return t('error.cancelled', {}, locale);
+  if (error instanceof DOMException && error.name === 'TimeoutError') return t('error.timeout', {}, locale);
   if (error instanceof Error && error.message.trim()) return error.message;
-  return 'Unknown browser state';
+  return t('error.unknown', {}, locale);
 };
 
 const surfaceTitleHeader = (value) => Array.from(String(value ?? ''), (character) => {
@@ -217,6 +222,7 @@ export const createService = ({ runtime, token, port = 0 }) => {
   const handle = async (request, response, signal) => {
     if (!authorized(request, token)) return text(response, 401, 'Unauthorized\n');
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const locale = pickLocale(url.searchParams.get('locale'));
 
     if (request.method === 'GET' && url.pathname === '/health') return json(response, 200, { ok: true });
 
@@ -258,7 +264,7 @@ export const createService = ({ runtime, token, port = 0 }) => {
     }
     // The Work Status section. The host shows `message` when an action fails.
     if (url.pathname === '/status' && request.method === 'GET') {
-      return json(response, 200, await status.view(url.searchParams.get('directory') || null));
+      return json(response, 200, await status.view(url.searchParams.get('directory') || null, locale));
     }
     if (url.pathname === '/status' && request.method === 'POST') {
       const id = stringProperty(await readObjectBody(request), 'id');
@@ -267,14 +273,14 @@ export const createService = ({ runtime, token, port = 0 }) => {
         await status.act(id);
         return json(response, 200, { ok: true });
       } catch (error) {
-        return json(response, 404, { message: errorMessage(error).slice(0, 300) });
+        return json(response, 404, { message: errorMessage(error, locale).slice(0, 300) });
       }
     }
 
     const access = dockAccess(request);
 
     if (request.method === 'GET' && url.pathname === '/browser/state') {
-      return json(response, 200, runtime.state(access, { problems: url.searchParams.get('problems') === '1' }));
+      return json(response, 200, runtime.state(access, { problems: url.searchParams.get('problems') === '1', locale }));
     }
 
     if (request.method === 'POST' && url.pathname === '/browser/scope') {
@@ -287,9 +293,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.openScope({ directory, sessionId }, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -300,9 +306,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       if (!id || generation === null) return text(response, 400, 'scopeId and generation are required\n');
       try {
         await runtime.selectScope(id, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -313,9 +319,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       if (!target || generation === null) return text(response, 400, 'url and generation are required\n');
       try {
         await runtime.navigate(withScheme(target), generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -329,9 +335,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
         else if (url.pathname === '/browser/forward') await runtime.forward(generation, access);
         else if (url.pathname === '/browser/stop') await runtime.stop(generation, access);
         else await runtime.reload(generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -347,9 +353,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
         if (tabOperation === 'new') await runtime.newTab(generation, access);
         else if (tabOperation === 'select') await runtime.selectTab(tabId, generation, access);
         else await runtime.closeTab(tabId, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -361,7 +367,7 @@ export const createService = ({ runtime, token, port = 0 }) => {
       if ((ratio !== undefined && !validRatio) || theme === null || (ratio === undefined && theme === undefined)) {
         return text(response, 400, 'Send devicePixelRatio from 0.25 to 8, a host theme, or both\n');
       }
-      if (theme) runtime.setViewerTheme(theme);
+      if (theme) runtime.setViewerTheme({ ...theme, locale });
       if (validRatio) await runtime.setDevicePixelRatio(ratio);
       return json(response, 200, runtime.state());
     }
@@ -375,9 +381,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.setViewport(viewport, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -394,7 +400,7 @@ export const createService = ({ runtime, token, port = 0 }) => {
         response.writeHead(204);
         return response.end();
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -404,9 +410,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       if (typeof body?.open !== 'boolean' || generation === null) return text(response, 400, 'open and generation are required\n');
       try {
         await runtime.setDevTools(body.open, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -419,9 +425,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.answerDialog(body.accept, answer, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -434,9 +440,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.setNativeSelectCompatibility(enabled, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
 
@@ -444,11 +450,11 @@ export const createService = ({ runtime, token, port = 0 }) => {
     if (inspectorOperation) {
       try {
         const result = await handleInspector(runtime, inspectorOperation, request, url);
-        if (result === null) return json(response, 400, { ok: false, code: 'INVALID_REQUEST', error: new InspectorError('INVALID_REQUEST').message });
+        if (result === null) return json(response, 400, { ok: false, code: 'INVALID_REQUEST', error: new InspectorError('INVALID_REQUEST').say(locale) });
         return json(response, 200, result);
       } catch (error) {
         if (!(error instanceof InspectorError)) throw error;
-        return json(response, INSPECTOR_STATUS[error.code] ?? 400, { ok: false, code: error.code, error: error.message });
+        return json(response, INSPECTOR_STATUS[error.code] ?? 400, { ok: false, code: error.code, error: error.say(locale) });
       }
     }
 

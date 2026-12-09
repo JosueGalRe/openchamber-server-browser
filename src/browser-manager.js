@@ -1,4 +1,6 @@
 import { InspectorError } from './inspector.js';
+import { t } from './messages.ts';
+import { PhraseError } from './phrase.js';
 import { cssSize } from './viewports.js';
 
 const DEFAULT_MAX_SCOPES = 4;
@@ -141,7 +143,7 @@ export const createBrowserManager = ({
         .filter((candidate) => now() - candidate.lastActivityAt >= EVICTABLE_AFTER_MS)
         .reduce((best, candidate) => (!best || candidate.lastActivityAt < best.lastActivityAt ? candidate : best), null);
       if (!oldest) {
-        throw new Error(`The browser scope limit (${maxScopes}) is in use by chats active in the last minute; try again shortly`);
+        throw new PhraseError('error.scopeLimit', { max: maxScopes });
       }
       await removeScope(oldest);
       // Shutdown may have begun meanwhile, and it closes only the scopes it saw.
@@ -164,7 +166,7 @@ export const createBrowserManager = ({
       notice = {
         directory: entry.directory,
         sessionId: entry.sessionId,
-        message: 'Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.',
+        key: 'notice.chromeStopped',
       };
       await removeScope(entry);
       await selectLatest();
@@ -183,7 +185,7 @@ export const createBrowserManager = ({
 
   const requireSelected = () => {
     const entry = selected();
-    if (!entry) throw new Error('No browser scope is available yet');
+    if (!entry) throw new PhraseError('error.noScope');
     return entry;
   };
 
@@ -198,20 +200,20 @@ export const createBrowserManager = ({
   // does, and never for a toolbar that acted on a picture of an earlier view.
   const requireDockAccess = ({ viewer = null, frameSeq = null } = {}) => {
     if (controller !== 'none' && !(controller === 'user' && viewer !== null && viewer === controllingViewer)) {
-      throw new Error('Dock controls are available only while the shared surface is idle or to the viewer in control');
+      throw new PhraseError('error.dockLocked');
     }
-    if (shownEarlierView(frameSeq)) throw new Error('The browser view changed before the dock command ran');
+    if (shownEarlierView(frameSeq)) throw new PhraseError('error.viewChanged');
   };
 
   const requireGeneration = (expectedGeneration) => {
     if (expectedGeneration !== viewGeneration) {
-      throw new Error('The browser view changed before the dock command ran');
+      throw new PhraseError('error.viewChanged');
     }
   };
 
   // The page runs no script while its dialog is open, so a request that needs
   // it would outlive OpenChamber's request timeout, which restarts the service.
-  const requireNoDialog = (entry, error = new Error('The page is waiting for an answer to its dialog; answer it in the panel first')) => {
+  const requireNoDialog = (entry, error = new PhraseError('error.dialogOpen')) => {
     if (entry.runtime.dialog) throw error;
     return entry;
   };
@@ -259,14 +261,14 @@ export const createBrowserManager = ({
         }
       });
     },
-    state({ viewer = null } = {}, { problems = false } = {}) {
+    state({ viewer = null } = {}, { problems = false, locale = 'en' } = {}) {
       return {
         controller,
         // Whether the viewer asking holds control, so its dock can act.
         viewerInControl: controller === 'user' && viewer !== null && viewer === controllingViewer,
         selectedScopeId,
         generation: viewGeneration,
-        notice: notice ? { ...notice } : null,
+        notice: notice ? { directory: notice.directory, sessionId: notice.sessionId, message: t(notice.key, {}, locale) } : null,
         copy: selected()?.runtime.copyRequest ?? null,
         // The visible tab's errors and warnings, only for a dock whose console is open.
         ...(problems ? { consoleProblems: selected()?.runtime.consoleProblems?.() ?? [] } : {}),
@@ -297,7 +299,7 @@ export const createBrowserManager = ({
     // an agent action: closing Chrome ends that action instead of waiting for it.
     closeScope(id) {
       const entry = scopes.get(id);
-      if (!entry) return Promise.reject(new Error('This browser is already closed'));
+      if (!entry) return Promise.reject(new PhraseError('error.alreadyClosed'));
       return Promise.all([removeScope(entry), selectLatest()]);
     },
     // A viewer opens the browser of the chat it is looking at, before any agent
@@ -321,7 +323,7 @@ export const createBrowserManager = ({
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
         const entry = scopes.get(id);
-        if (!entry) throw new Error('The selected browser scope no longer exists');
+        if (!entry) throw new PhraseError('error.scopeGone');
         if (surfaceSize) await entry.runtime.surfaceResize(surfaceSize);
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
@@ -479,7 +481,7 @@ export const createBrowserManager = ({
     typeText(events, expectedGeneration, access = {}) {
       return enqueue(async () => {
         if (controller !== 'user' || !access.viewer || access.viewer !== controllingViewer) {
-          throw new Error('Tap the page to take control, then type');
+          throw new PhraseError('error.tapToType');
         }
         requireDockAccess(access);
         requireGeneration(expectedGeneration);

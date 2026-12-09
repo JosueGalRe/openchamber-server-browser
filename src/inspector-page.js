@@ -1,29 +1,42 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady, mountBanner, mountButton, mountEmpty, mountSearchField, mountTabs } from '@openchamber/sdk/ui';
+import { formatDate, formatNumber } from './i18n.ts';
+import { followHostLocale, withLocale } from './locale.js';
+import { t } from './messages.ts';
 
 const host = connectHost();
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing inspector root');
+
+// Labels set once are set again in a new language, with the rows already drawn.
+const relabels = [];
+const translated = (apply) => {
+  relabels.push(apply);
+  apply();
+};
+followHostLocale(host, () => {
+  for (const apply of relabels) apply();
+});
 
 const POLL_MS = 500;
 const RETRY_MS = 2_000;
 const MAX_CONSOLE_ROWS = 1_000;
 const MAX_NETWORK_ROWS = 500;
 const MAX_EXPRESSION_CHARS = 16_000;
-const LEVELS = Object.freeze({ debug: 'Debug', info: 'Info', log: 'Log', warning: 'Warning', error: 'Error' });
+const LEVELS = Object.freeze({ debug: 'inspector.debug', info: 'inspector.info', log: 'inspector.log', warning: 'inspector.warning', error: 'inspector.error' });
 const EVALUATION_ERRORS = Object.freeze({
-  EVALUATION_TIMEOUT: 'JavaScript timed out. The page may still be running it.',
-  EVALUATION_FAILED: 'Could not run the JavaScript. Try again.',
-  INVALID_REQUEST: 'Another command is still running, or the JavaScript is too long.',
+  EVALUATION_TIMEOUT: 'inspector.evaluationTimeout',
+  EVALUATION_FAILED: 'inspector.evaluationFailed',
+  INVALID_REQUEST: 'inspector.busy',
 });
 const REQUEST_ERRORS = Object.freeze({
-  REQUEST_GONE: 'This request is no longer available.',
-  REQUEST_FAILED: 'Could not load request details. Try again.',
+  REQUEST_GONE: 'inspector.requestGone',
+  REQUEST_FAILED: 'inspector.requestFailed',
 });
 const BODY_STATES = Object.freeze({
-  'not-requested': 'Bodies are loaded only when you request them.',
-  unavailable: 'Bodies are no longer available for this request.',
-  unsupported: 'Body preview is not supported for this response.',
+  'not-requested': 'inspector.bodyNotRequested',
+  unavailable: 'inspector.bodyUnavailable',
+  unsupported: 'inspector.bodyUnsupported',
 });
 
 const element = (tag, className, text) => {
@@ -36,18 +49,18 @@ const element = (tag, className, text) => {
 // Errors from the service carry a code the page acts on; host failures such
 // as a stopped service carry the SDK's own code.
 const call = async (method, path, { query, body } = {}) => {
-  const result = await host.serviceRequest({
+  const result = await host.serviceRequest(withLocale({
     method,
     path,
     ...(query ? { query } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  }));
   let value = null;
   try {
     value = JSON.parse(result.body);
   } catch {}
   if (result.status === 200) return value;
-  throw Object.assign(new Error(value?.error ?? `The browser service answered ${result.status}`), { code: value?.code ?? 'SERVICE_ERROR' });
+  throw Object.assign(new Error(value?.error ?? t('inspector.serviceStatus', { status: result.status })), { code: value?.code ?? 'SERVICE_ERROR' });
 };
 
 const lastSegment = (url) => {
@@ -61,27 +74,29 @@ const lastSegment = (url) => {
 
 const formatBytes = (bytes) => {
   if (!Number.isFinite(bytes)) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024) return `${formatNumber(bytes)} B`;
+  const tenth = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  if (bytes < 1024 * 1024) return `${formatNumber(bytes / 1024, tenth)} KB`;
+  return `${formatNumber(bytes / (1024 * 1024), tenth)} MB`;
 };
 
-const formatTime = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour12: false });
+const formatTime = (timestamp) => formatDate(timestamp, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 
 // Header.
 const header = element('header', 'header');
 const titleRow = element('div', 'title-row');
-const status = element('p', 'status', 'Starting capture');
+const status = element('p', 'status');
 status.setAttribute('role', 'status');
 status.setAttribute('aria-live', 'polite');
-titleRow.append(element('h1', '', 'Browser inspector'), status);
+const heading = element('h1', '');
+titleRow.append(heading, status);
 const toolbar = element('div', 'toolbar');
 const tabsHost = element('div');
 const filterHost = element('div', 'filter');
 const clearHost = element('div');
 const dropped = element('span', 'dropped');
 toolbar.append(tabsHost, filterHost, clearHost, dropped);
-const hint = element('p', 'hint', 'Capture starts when you open the inspector. Closing it clears captured data.');
+const hint = element('p', 'hint');
 header.append(titleRow, toolbar, hint);
 const bannerHost = element('div', 'banner');
 
@@ -89,47 +104,54 @@ const bannerHost = element('div', 'banner');
 const body = element('main', 'body');
 const emptyHost = element('div', 'empty');
 emptyHost.hidden = true;
-mountEmpty(emptyHost, {
-  title: 'Open a page in Server Browser to inspect it',
-  body: 'The inspector follows the tab visible in Server Browser and checks again every two seconds.',
-});
+const emptyState = mountEmpty(emptyHost, { title: '', body: '' });
 
 const consoleView = element('section', 'view console-view');
-consoleView.setAttribute('aria-label', 'Console');
 const consoleList = element('div', 'console-list');
 consoleList.setAttribute('role', 'log');
-consoleList.setAttribute('aria-label', 'Console messages');
 const repl = element('form', 'repl');
 const expressionInput = element('textarea', 'mono');
 expressionInput.rows = 2;
-expressionInput.placeholder = 'Run JavaScript in the page';
 expressionInput.spellcheck = false;
-expressionInput.setAttribute('aria-label', 'JavaScript to run in the page');
 const replError = element('p', 'repl-error');
 replError.setAttribute('role', 'alert');
 const replActions = element('div', 'repl-actions');
 const previousHost = element('div');
 const nextHost = element('div');
 const runHost = element('div');
-replActions.append(previousHost, nextHost, runHost, element('p', 'hint', 'Ctrl/Cmd+Enter to run. Enter adds a new line.'));
+const runHint = element('p', 'hint');
+replActions.append(previousHost, nextHost, runHost, runHint);
 repl.append(expressionInput, replError, replActions);
 consoleView.append(consoleList, repl);
 
 const networkView = element('section', 'view network-view');
-networkView.setAttribute('aria-label', 'Network');
 networkView.hidden = true;
 const networkLayout = element('div', 'network-layout');
 const networkList = element('div', 'network-list');
 networkList.tabIndex = 0;
 networkList.setAttribute('role', 'listbox');
-networkList.setAttribute('aria-label', 'Captured requests');
 const networkHead = element('div', 'network-head');
 networkHead.setAttribute('aria-hidden', 'true');
-for (const label of ['Method', 'Status', 'URL', 'Type', 'Size', 'Time']) networkHead.append(element('span', '', label));
+const columns = ['inspector.method', 'inspector.status', 'inspector.url', 'inspector.type', 'inspector.size', 'inspector.time'];
+for (const label of columns) networkHead.append(element('span', '', label));
 networkList.append(networkHead);
 const details = element('aside', 'details');
 details.hidden = true;
-details.setAttribute('aria-label', 'Request details');
+translated(() => {
+  document.title = t('inspector.title');
+  heading.textContent = t('inspector.title');
+  hint.textContent = t('inspector.hint');
+  emptyState.update({ title: t('inspector.emptyTitle'), body: t('inspector.emptyBody') });
+  consoleView.setAttribute('aria-label', t('inspector.console'));
+  consoleList.setAttribute('aria-label', t('inspector.consoleMessages'));
+  expressionInput.placeholder = t('inspector.runPlaceholder');
+  expressionInput.setAttribute('aria-label', t('inspector.runLabel'));
+  runHint.textContent = t('inspector.runHint');
+  networkView.setAttribute('aria-label', t('inspector.network'));
+  networkList.setAttribute('aria-label', t('inspector.requests'));
+  columns.forEach((label, index) => { networkHead.children[index].textContent = t(label); });
+  details.setAttribute('aria-label', t('inspector.details'));
+});
 networkLayout.append(networkList, details);
 networkView.append(networkLayout);
 
@@ -157,7 +179,7 @@ const history = [];
 let historyIndex = 0;
 
 const tabs = mountTabs(tabsHost, {
-  items: [{ id: 'console', label: 'Console', count: 0 }, { id: 'network', label: 'Network', count: 0 }],
+  items: [{ id: 'console', label: t('inspector.console'), count: 0 }, { id: 'network', label: t('inspector.network'), count: 0 }],
   activeId: view,
   onChange: (next) => {
     view = next;
@@ -170,8 +192,8 @@ const tabs = mountTabs(tabsHost, {
 
 const filterField = mountSearchField(filterHost, {
   value: '',
-  placeholder: 'Filter messages or requests',
-  label: 'Filter inspector entries',
+  placeholder: t('inspector.filter'),
+  label: t('inspector.filterLabel'),
   onChange: (value) => {
     filter = value.trim().toLowerCase();
     filterField.update({ value });
@@ -191,25 +213,47 @@ const renderCounts = () => {
     tabCounts = counts;
     const focusedId = tabsHost.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     tabs.update({ items: [
-      { id: 'console', label: 'Console', count: consoleCount },
-      { id: 'network', label: 'Network', count: networkRows.size },
+      { id: 'console', label: t('inspector.console'), count: consoleCount },
+      { id: 'network', label: t('inspector.network'), count: networkRows.size },
     ] });
     for (const tab of tabsHost.querySelectorAll('[role="tab"]')) if (tab.dataset.id === focusedId) tab.focus();
   }
   const omitted = view === 'console' ? droppedConsole : droppedNetwork;
-  dropped.textContent = omitted > 0 ? `Entries omitted: ${omitted}` : '';
+  dropped.textContent = omitted > 0 ? t('inspector.omitted', { n: omitted }) : '';
 };
 
+// What the status says is kept as a function, so a new language says it again.
+let statusText = () => t('inspector.starting');
 const setStatus = (text) => {
   if (Date.now() < noticeUntil) return;
-  status.textContent = text;
+  statusText = text;
+  status.textContent = text();
 };
 
 let banner = null;
+let bannerProps = null;
 const showBanner = (props) => {
   banner?.dispose();
-  banner = props ? mountBanner(bannerHost, props) : null;
+  bannerProps = props;
+  banner = props ? mountBanner(bannerHost, props()) : null;
 };
+
+// Drawn rows keep the keys of their words.
+const say = (node, key) => {
+  node.dataset.say = key;
+  node.textContent = t(key);
+  return node;
+};
+
+translated(() => {
+  status.textContent = statusText();
+  filterField.update({ placeholder: t('inspector.filter'), label: t('inspector.filterLabel') });
+  tabCounts = '';
+  renderCounts();
+  if (bannerProps) showBanner(bannerProps);
+  for (const node of consoleList.querySelectorAll('[data-say]')) node.textContent = t(node.dataset.say);
+  for (const node of consoleList.querySelectorAll('[data-say-label]')) node.setAttribute('aria-label', t(node.dataset.sayLabel));
+});
 
 const showEmpty = (empty) => {
   emptyHost.hidden = !empty;
@@ -224,12 +268,16 @@ const appendConsole = (row) => {
   const kind = row.kind ?? 'message';
   item.dataset.kind = kind;
   item.dataset.level = row.isError ? 'error' : row.level ?? 'log';
-  const label = kind === 'command' ? '›' : kind === 'result' ? '‹' : LEVELS[row.level] ?? 'Log';
-  const level = element('span', 'level', label);
-  if (kind !== 'message') level.setAttribute('aria-label', kind === 'command' ? 'Command' : row.isError ? 'Error result' : 'Result');
+  const level = element('span', 'level');
+  if (kind === 'message') say(level, LEVELS[row.level] ?? LEVELS.log);
+  else {
+    level.textContent = kind === 'command' ? '›' : '‹';
+    level.dataset.sayLabel = kind === 'command' ? 'inspector.command' : row.isError ? 'inspector.errorResult' : 'inspector.result';
+    level.setAttribute('aria-label', t(level.dataset.sayLabel));
+  }
   const text = element('pre', 'text mono', row.text);
   const meta = element('span', 'meta');
-  if (row.truncated) meta.append(element('span', 'tag', 'Truncated'));
+  if (row.truncated) meta.append(say(element('span', 'tag'), 'inspector.truncated'));
   if (row.source) {
     const source = element('span', '', `${lastSegment(row.source)}${Number.isInteger(row.line) ? `:${row.line + 1}` : ''}`);
     source.title = row.source;
@@ -251,10 +299,12 @@ const clearConsole = () => {
 
 // Network.
 const statusLabel = (row) => {
-  if (row.state === 'pending') return 'Pending';
-  if (row.state === 'failed') return 'Failed';
+  if (row.state === 'pending') return t('inspector.pending');
+  if (row.state === 'failed') return t('inspector.failed');
   return row.status === null ? '' : String(row.status);
 };
+
+const milliseconds = (duration) => (Number.isFinite(duration) ? t('inspector.milliseconds', { ms: Math.round(duration) }) : '');
 
 const renderNetworkRow = (entry) => {
   const { row } = entry;
@@ -262,9 +312,9 @@ const renderNetworkRow = (entry) => {
     element('span', 'mono', row.method),
     element('span', 'status', statusLabel(row)),
     element('span', 'mono', row.url),
-    element('span', '', row.fromCache ? `${row.resourceType} (cache)` : row.resourceType),
+    element('span', '', row.fromCache ? t('inspector.cached', { type: row.resourceType }) : row.resourceType),
     element('span', 'numeric', formatBytes(row.encodedBytes)),
-    element('span', 'numeric', Number.isFinite(row.durationMs) ? `${Math.round(row.durationMs)} ms` : ''),
+    element('span', 'numeric', milliseconds(row.durationMs)),
   ];
   cells[1].title = row.failureText ?? row.statusText ?? '';
   cells[2].title = row.url;
@@ -312,8 +362,10 @@ const bodiesSection = element('section');
 const detailsTitle = element('h2', 'mono');
 const closeDetailsButton = element('button', 'icon-button', '✕');
 closeDetailsButton.type = 'button';
-closeDetailsButton.title = 'Close request details';
-closeDetailsButton.setAttribute('aria-label', closeDetailsButton.title);
+translated(() => {
+  closeDetailsButton.title = t('inspector.closeDetails');
+  closeDetailsButton.setAttribute('aria-label', closeDetailsButton.title);
+});
 const detailsHead = element('div', 'details-head');
 detailsHead.append(detailsTitle, closeDetailsButton);
 details.append(detailsHead, generalSection, requestHeadersSection, responseHeadersSection, bodiesSection);
@@ -326,31 +378,32 @@ const pairs = (entries) => {
 
 const renderGeneral = (row) => {
   detailsTitle.textContent = row.url;
-  generalSection.replaceChildren(element('h3', '', 'General'), pairs([
-    ['Method', row.method],
-    ['URL', row.url],
-    ['Status', row.status === null ? statusLabel(row) : `${row.status} ${row.statusText}`.trim()],
-    ['Type', row.resourceType || 'Unavailable'],
-    ['Content type', row.mimeType || 'Unavailable'],
-    ['State', row.state === 'complete' ? 'Complete' : row.state === 'failed' ? 'Failed' : 'Pending'],
-    ['Duration', Number.isFinite(row.durationMs) ? `${Math.round(row.durationMs)} ms` : 'Unavailable'],
-    ['Transferred', formatBytes(row.encodedBytes) || 'Unavailable'],
-    ['From cache', row.fromCache ? 'Yes' : 'No'],
-    ...(row.failureText ? [['Failure', row.failureText]] : []),
+  const unavailable = t('inspector.unavailable');
+  generalSection.replaceChildren(element('h3', '', t('inspector.general')), pairs([
+    [t('inspector.method'), row.method],
+    [t('inspector.url'), row.url],
+    [t('inspector.status'), row.status === null ? statusLabel(row) : `${row.status} ${row.statusText}`.trim()],
+    [t('inspector.type'), row.resourceType || unavailable],
+    [t('inspector.contentType'), row.mimeType || unavailable],
+    [t('inspector.state'), t(row.state === 'complete' ? 'inspector.complete' : row.state === 'failed' ? 'inspector.failed' : 'inspector.pending')],
+    [t('inspector.duration'), milliseconds(row.durationMs) || unavailable],
+    [t('inspector.transferred'), formatBytes(row.encodedBytes) || unavailable],
+    [t('inspector.fromCache'), t(row.fromCache ? 'common.yes' : 'common.no')],
+    ...(row.failureText ? [[t('inspector.failure'), row.failureText]] : []),
   ]));
 };
 
 const headerSection = (section, title, headers) => {
   section.replaceChildren(element('h3', '', title), headers.length
     ? pairs(headers.map(({ name, value }) => [name, value]))
-    : element('p', 'note', 'No headers available.'));
+    : element('p', 'note', t('inspector.noHeaders')));
 };
 
 const renderBodies = (result, loading = false) => {
   const load = element('div');
-  bodiesSection.replaceChildren(element('h3', '', 'Bodies'), load);
+  bodiesSection.replaceChildren(element('h3', '', t('inspector.bodies')), load);
   mountButton(load, {
-    label: 'Load bodies',
+    label: t('inspector.loadBodies'),
     size: 'sm',
     variant: 'outline',
     loading,
@@ -359,14 +412,14 @@ const renderBodies = (result, loading = false) => {
   });
   if (!result) return;
   if (result.bodyState !== 'available') {
-    bodiesSection.append(element('p', 'note', BODY_STATES[result.bodyState] ?? ''));
+    bodiesSection.append(element('p', 'note', BODY_STATES[result.bodyState] ? t(BODY_STATES[result.bodyState]) : ''));
     return;
   }
-  for (const [label, text] of [['Request body', result.requestBody], ['Response body', result.responseBody]]) {
-    bodiesSection.append(element('h3', '', label));
-    bodiesSection.append(text === null ? element('p', 'note', 'No body available.') : element('pre', 'body-text mono', text));
+  for (const [label, text] of [['inspector.requestBody', result.requestBody], ['inspector.responseBody', result.responseBody]]) {
+    bodiesSection.append(element('h3', '', t(label)));
+    bodiesSection.append(text === null ? element('p', 'note', t('inspector.noBody')) : element('pre', 'body-text mono', text));
   }
-  if (result.truncated) bodiesSection.append(element('p', 'note', 'Preview truncated.'));
+  if (result.truncated) bodiesSection.append(element('p', 'note', t('inspector.previewTruncated')));
 };
 
 const loadDetails = async (entryId, includeBody) => {
@@ -375,13 +428,13 @@ const loadDetails = async (entryId, includeBody) => {
   try {
     const result = await call('POST', '/inspector/request', { body: { captureId, entryId, includeBody } });
     if (token !== detailsToken || selectedRequest !== entryId) return;
-    headerSection(requestHeadersSection, 'Request headers', result.requestHeaders);
-    headerSection(responseHeadersSection, 'Response headers', result.responseHeaders);
+    headerSection(requestHeadersSection, t('inspector.requestHeaders'), result.requestHeaders);
+    headerSection(responseHeadersSection, t('inspector.responseHeaders'), result.responseHeaders);
     renderBodies(result);
   } catch (error) {
     if (token !== detailsToken || selectedRequest !== entryId) return;
     renderBodies(null);
-    bodiesSection.append(element('p', 'note', REQUEST_ERRORS[error.code] ?? error.message));
+    bodiesSection.append(element('p', 'note', REQUEST_ERRORS[error.code] ? t(REQUEST_ERRORS[error.code]) : error.message));
   }
 };
 
@@ -410,6 +463,12 @@ function closeDetails() {
   networkLayout.classList.remove('with-details');
   networkList.removeAttribute('aria-activedescendant');
 }
+
+// The open request's details are drawn again, from a fresh read.
+translated(() => {
+  for (const entry of networkRows.values()) renderNetworkRow(entry);
+  if (selectedRequest) selectRequest(selectedRequest);
+});
 
 closeDetailsButton.addEventListener('click', () => {
   closeDetails();
@@ -463,13 +522,18 @@ const startCapture = async () => {
   } catch (error) {
     if (error.code === 'UNAVAILABLE') {
       showEmpty(true);
-      setStatus('No browser page is visible');
+      setStatus(() => t('inspector.noPage'));
       schedule(RETRY_MS);
     } else if (error.code === 'CAPTURE_FAILED') {
-      setStatus(error.message);
-      showBanner({ tone: 'error', title: 'Could not start capture', body: error.message, action: { label: 'Try again', onClick: () => { void startCapture(); } } });
+      setStatus(() => error.message);
+      showBanner(() => ({
+        tone: 'error',
+        title: t('inspector.captureFailed'),
+        body: error.message,
+        action: { label: t('inspector.tryAgain'), onClick: () => { void startCapture(); } },
+      }));
     } else {
-      setStatus(error.message);
+      setStatus(() => error.message);
       schedule(RETRY_MS);
     }
   } finally {
@@ -494,22 +558,23 @@ async function tick() {
     consoleCount += batch.console.length;
     for (const row of batch.network) upsertNetwork(row);
     renderCounts();
-    tabLabel = batch.tab?.title || batch.tab?.url || 'the visible tab';
-    setStatus(`Capturing ${tabLabel}`);
+    tabLabel = batch.tab?.title || batch.tab?.url || '';
+    setStatus(() => t('inspector.capturing', { tab: tabLabel || t('inspector.visibleTab') }));
     if (batch.more) next = 0;
   } catch (error) {
     if (error.code === 'CAPTURE_GONE') {
       captureId = null;
-      status.textContent = 'Capturing a new tab';
+      statusText = () => t('inspector.capturingNewTab');
+      status.textContent = statusText();
       noticeUntil = Date.now() + 2_000;
       next = 0;
     } else if (error.code === 'UNAVAILABLE') {
       captureId = null;
       showEmpty(true);
-      setStatus('No browser page is visible');
+      setStatus(() => t('inspector.noPage'));
       next = RETRY_MS;
     } else {
-      setStatus(error.message);
+      setStatus(() => error.message);
       next = RETRY_MS;
     }
   } finally {
@@ -519,8 +584,8 @@ async function tick() {
 }
 
 // Clear and JavaScript.
-mountButton(clearHost, {
-  label: 'Clear',
+const clearButton = mountButton(clearHost, {
+  label: t('inspector.clear'),
   size: 'sm',
   variant: 'ghost',
   onClick: () => {
@@ -540,25 +605,31 @@ const recall = (step) => {
   expressionInput.value = history[historyIndex] ?? '';
   expressionInput.focus();
 };
-mountButton(previousHost, { label: 'Previous command', size: 'sm', variant: 'ghost', onClick: () => recall(-1) });
-mountButton(nextHost, { label: 'Next command', size: 'sm', variant: 'ghost', onClick: () => recall(1) });
+const previousButton = mountButton(previousHost, { label: t('inspector.previous'), size: 'sm', variant: 'ghost', onClick: () => recall(-1) });
+const nextButton = mountButton(nextHost, { label: t('inspector.next'), size: 'sm', variant: 'ghost', onClick: () => recall(1) });
 
-const runButton = mountButton(runHost, { label: 'Run', size: 'sm', onClick: () => { void run(); } });
+const runButton = mountButton(runHost, { label: t('inspector.run'), size: 'sm', onClick: () => { void run(); } });
+translated(() => {
+  clearButton.update({ label: t('inspector.clear') });
+  previousButton.update({ label: t('inspector.previous') });
+  nextButton.update({ label: t('inspector.next') });
+  runButton.update({ label: t(running ? 'inspector.running' : 'inspector.run') });
+});
 
 async function run() {
   const expression = expressionInput.value;
   replError.textContent = '';
   if (running || !expression.trim()) return;
   if (expression.length > MAX_EXPRESSION_CHARS) {
-    replError.textContent = 'Enter JavaScript with at most 16,000 characters.';
+    replError.textContent = t('inspector.tooLong', { max: MAX_EXPRESSION_CHARS });
     return;
   }
   if (!captureId) {
-    replError.textContent = 'The inspector is not capturing a page yet.';
+    replError.textContent = t('inspector.notCapturing');
     return;
   }
   running = true;
-  runButton.update({ label: 'Running', loading: true });
+  runButton.update({ label: t('inspector.running'), loading: true });
   history.push(expression);
   historyIndex = history.length;
   appendConsole({ kind: 'command', text: expression });
@@ -567,10 +638,10 @@ async function run() {
     appendConsole({ kind: 'result', text: result.text, isError: result.isError, truncated: result.truncated });
     expressionInput.value = '';
   } catch (error) {
-    appendConsole({ kind: 'result', isError: true, text: EVALUATION_ERRORS[error.code] ?? error.message });
+    appendConsole({ kind: 'result', isError: true, text: EVALUATION_ERRORS[error.code] ? t(EVALUATION_ERRORS[error.code]) : error.message });
   } finally {
     running = false;
-    runButton.update({ label: 'Run', loading: false });
+    runButton.update({ label: t('inspector.run'), loading: false });
   }
 }
 

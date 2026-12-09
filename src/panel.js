@@ -1,14 +1,34 @@
 import { connectHost } from '@openchamber/sdk';
 import { applyHostReady } from '@openchamber/sdk/ui';
+import { formatNumber, getLocale } from './i18n.ts';
+import { followHostLocale, withLocale } from './locale.js';
+import { t } from './messages.ts';
 
 const host = connectHost();
 const root = document.querySelector('#root');
 if (!root) throw new Error('Missing panel root');
 
+// Labels set once are set again in a new language; render() draws the rest.
+const relabels = [];
+const translated = (apply) => {
+  relabels.push(apply);
+  apply();
+};
+const titled = (node, key) => translated(() => {
+  node.title = t(key);
+  node.setAttribute('aria-label', node.title);
+});
+followHostLocale(host, () => {
+  for (const apply of relabels) apply();
+  render();
+});
+// Sizes in pixels, as DevTools writes them: no thousands separator.
+const pixels = (value) => formatNumber(value, { useGrouping: false });
+
 // A native select: its popup is drawn by the browser, so the short dock does not clip it.
 const scopeSelect = document.createElement('select');
 scopeSelect.className = 'scope-select';
-scopeSelect.setAttribute('aria-label', 'Browser session');
+translated(() => scopeSelect.setAttribute('aria-label', t('dock.session')));
 
 const status = document.createElement('span');
 status.className = 'status';
@@ -44,8 +64,7 @@ const addPath = (svg, d) => {
 const back = document.createElement('button');
 back.type = 'button';
 back.className = 'toolbar-button';
-back.title = 'Back';
-back.setAttribute('aria-label', 'Back');
+titled(back, 'nav.back');
 setIcon(back, (svg) => {
   addPath(svg, 'm15 18-6-6 6-6');
   addLine(svg, { x1: '9', y1: '12', x2: '20', y2: '12' });
@@ -54,8 +73,7 @@ setIcon(back, (svg) => {
 const forward = document.createElement('button');
 forward.type = 'button';
 forward.className = 'toolbar-button';
-forward.title = 'Forward';
-forward.setAttribute('aria-label', 'Forward');
+titled(forward, 'nav.forward');
 setIcon(forward, (svg) => {
   addPath(svg, 'm9 18 6-6-6-6');
   addLine(svg, { x1: '4', y1: '12', x2: '15', y2: '12' });
@@ -66,11 +84,11 @@ reload.type = 'button';
 reload.className = 'toolbar-button';
 let reloadShowsStop = null;
 const drawReload = (loading) => {
+  reload.title = t(loading ? 'nav.stop' : 'nav.reload');
+  reload.setAttribute('aria-label', reload.title);
   if (reloadShowsStop === loading) return;
   reloadShowsStop = loading;
   reload.replaceChildren();
-  reload.title = loading ? 'Stop loading' : 'Reload';
-  reload.setAttribute('aria-label', reload.title);
   setIcon(reload, loading
     ? (svg) => {
       addLine(svg, { x1: '6', y1: '6', x2: '18', y2: '18' });
@@ -118,7 +136,7 @@ typingField.className = 'typing-field';
 typingField.autocomplete = 'off';
 typingField.autocapitalize = 'off';
 typingField.spellcheck = false;
-typingField.setAttribute('aria-label', 'Text to type into the page');
+translated(() => typingField.setAttribute('aria-label', t('dock.typingField')));
 
 const address = document.createElement('input');
 // A text field with the URL keyboard: Android's Chrome ignores enterkeyhint on
@@ -130,39 +148,43 @@ address.autocapitalize = 'off';
 address.placeholder = 'https://example.com';
 address.autocomplete = 'off';
 address.spellcheck = false;
-address.setAttribute('aria-label', 'Address');
+translated(() => address.setAttribute('aria-label', t('dock.address')));
 
 const omnibox = document.createElement('div');
 omnibox.className = 'omnibox';
 
 const VIEWPORT_PRESETS = Object.freeze({
-  mobile: Object.freeze({ label: 'Mobile', width: 390, height: 844, mobile: true }),
-  tablet: Object.freeze({ label: 'Tablet', width: 768, height: 1024, mobile: false }),
-  desktop: Object.freeze({ label: 'Desktop', width: 1440, height: 900, mobile: false }),
+  mobile: Object.freeze({ label: 'viewport.mobile', width: 390, height: 844, mobile: true }),
+  tablet: Object.freeze({ label: 'viewport.tablet', width: 768, height: 1024, mobile: false }),
+  desktop: Object.freeze({ label: 'viewport.desktop', width: 1440, height: 900, mobile: false }),
 });
 
 // A native select: its popup is drawn by the browser, so the short dock does not clip it.
 const viewportSelect = document.createElement('select');
 viewportSelect.className = 'viewport-select';
-viewportSelect.setAttribute('aria-label', 'Viewport size');
-const customOption = new Option('Custom size…', 'custom');
+const fitOption = new Option('', 'auto');
+const presetOptions = Object.keys(VIEWPORT_PRESETS).map((id) => new Option('', id));
+const customOption = new Option('', 'custom');
 // Shows a custom size in effect, so picking "Custom size…" always changes the
 // value and opens the editor, even to edit that size.
 const currentCustomOption = new Option('', 'current');
 currentCustomOption.hidden = true;
 currentCustomOption.disabled = true;
-viewportSelect.append(
-  new Option('Fit panel', 'auto'),
-  ...Object.entries(VIEWPORT_PRESETS).map(([id, preset]) => new Option(`${preset.label} ${preset.width} × ${preset.height}`, id)),
-  currentCustomOption,
-  customOption,
-);
+viewportSelect.append(fitOption, ...presetOptions, currentCustomOption, customOption);
+translated(() => {
+  viewportSelect.setAttribute('aria-label', t('viewport.size'));
+  fitOption.text = t('viewport.fit');
+  for (const option of presetOptions) {
+    const preset = VIEWPORT_PRESETS[option.value];
+    option.text = t('viewport.preset', { name: t(preset.label), width: pixels(preset.width), height: pixels(preset.height) });
+  }
+  customOption.text = t('viewport.custom');
+});
 
 const rotate = document.createElement('button');
 rotate.type = 'button';
 rotate.className = 'toolbar-button';
-rotate.title = 'Rotate the viewport';
-rotate.setAttribute('aria-label', rotate.title);
+titled(rotate, 'viewport.rotate');
 setIcon(rotate, (svg) => {
   addPath(svg, 'M4 12a8 8 0 0 1 13.66-5.66L20 8.5');
   addPath(svg, 'M20 3.5v5h-5');
@@ -173,8 +195,7 @@ setIcon(rotate, (svg) => {
 const mobileToggle = document.createElement('button');
 mobileToggle.type = 'button';
 mobileToggle.className = 'toolbar-button mobile-toggle';
-mobileToggle.title = 'Emulate a mobile device';
-mobileToggle.setAttribute('aria-label', mobileToggle.title);
+titled(mobileToggle, 'viewport.emulateMobile');
 mobileToggle.setAttribute('aria-pressed', 'false');
 setIcon(mobileToggle, (svg) => {
   addPath(svg, 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z');
@@ -189,13 +210,15 @@ const sizeInput = (label) => {
   input.type = 'text';
   input.inputMode = 'numeric';
   input.pattern = '[1-9][0-9]*';
-  input.title = `A whole number of pixels up to ${MAX_SIZE}`;
   input.required = true;
-  input.setAttribute('aria-label', label);
+  translated(() => {
+    input.title = t('viewport.pixels', { max: MAX_SIZE });
+    input.setAttribute('aria-label', t(label));
+  });
   return input;
 };
-const widthInput = sizeInput('Viewport width');
-const heightInput = sizeInput('Viewport height');
+const widthInput = sizeInput('viewport.width');
+const heightInput = sizeInput('viewport.height');
 heightInput.enterKeyHint = 'done';
 const times = document.createElement('span');
 times.textContent = '×';
@@ -203,14 +226,12 @@ times.setAttribute('aria-hidden', 'true');
 const applySize = document.createElement('button');
 applySize.type = 'button';
 applySize.className = 'toolbar-button';
-applySize.title = 'Apply this size';
-applySize.setAttribute('aria-label', applySize.title);
+titled(applySize, 'viewport.apply');
 setIcon(applySize, (svg) => addPath(svg, 'm5 12 5 5 9-10'));
 const cancelSize = document.createElement('button');
 cancelSize.type = 'button';
 cancelSize.className = 'toolbar-button';
-cancelSize.title = 'Cancel';
-cancelSize.setAttribute('aria-label', cancelSize.title);
+titled(cancelSize, 'common.cancel');
 setIcon(cancelSize, (svg) => {
   addLine(svg, { x1: '6', y1: '6', x2: '18', y2: '18' });
   addLine(svg, { x1: '18', y1: '6', x2: '6', y2: '18' });
@@ -238,16 +259,18 @@ const consolePanel = document.createElement('section');
 consolePanel.id = 'console';
 consolePanel.className = 'console';
 consolePanel.hidden = true;
-consolePanel.setAttribute('aria-label', 'Page errors and warnings');
 const consoleHeader = document.createElement('p');
 consoleHeader.className = 'console-header';
-consoleHeader.textContent = 'Errors and warnings since this page loaded. Browser inspector, under Extension pages, has the full console and network.';
 const consoleList = document.createElement('ol');
 consoleList.className = 'console-list';
 consoleList.tabIndex = 0;
 consoleList.setAttribute('role', 'log');
-consoleList.setAttribute('aria-label', 'Errors and warnings since this page loaded');
 consolePanel.append(consoleHeader, consoleList);
+translated(() => {
+  consolePanel.setAttribute('aria-label', t('console.label'));
+  consoleHeader.textContent = t('console.header');
+  consoleList.setAttribute('aria-label', t('console.list'));
+});
 
 // Headless Chrome draws no alert, confirm, or prompt, and the page waits for
 // an answer, so the dock asks it.
@@ -257,21 +280,21 @@ const dialogInput = document.createElement('input');
 dialogInput.type = 'text';
 dialogInput.className = 'dialog-input';
 dialogInput.autocomplete = 'off';
-dialogInput.setAttribute('aria-label', 'Answer');
+translated(() => dialogInput.setAttribute('aria-label', t('dialog.answer')));
 const dialogButton = (label) => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'dialog-button';
-  button.textContent = label;
+  translated(() => { button.textContent = t(label); });
   return button;
 };
-const dialogCancel = dialogButton('Cancel');
-const dialogAccept = dialogButton('OK');
+const dialogCancel = dialogButton('common.cancel');
+const dialogAccept = dialogButton('dialog.ok');
 const dialogRow = document.createElement('div');
 dialogRow.className = 'row dialog-row';
 dialogRow.hidden = true;
 dialogRow.setAttribute('role', 'alertdialog');
-dialogRow.setAttribute('aria-label', 'The page asks');
+translated(() => dialogRow.setAttribute('aria-label', t('dialog.label')));
 dialogRow.append(dialogMessage, dialogInput, dialogCancel, dialogAccept);
 let shownDialog = null;
 
@@ -279,7 +302,7 @@ let consoleSignature = '';
 const renderConsole = () => {
   root.classList.toggle('console-open', consoleOpen);
   consolePanel.hidden = !consoleOpen;
-  const signature = JSON.stringify(consoleEntries);
+  const signature = JSON.stringify([getLocale(), consoleEntries]);
   if (signature === consoleSignature) return;
   consoleSignature = signature;
   // Stay on the newest entry unless the reader scrolled up.
@@ -290,7 +313,7 @@ const renderConsole = () => {
     row.dataset.level = entry.level;
     const level = document.createElement('span');
     level.className = 'console-level';
-    level.textContent = entry.level === 'error' ? 'Error' : 'Warning';
+    level.textContent = t(entry.level === 'error' ? 'console.error' : 'console.warning');
     const message = document.createElement('span');
     message.className = 'console-message';
     message.textContent = entry.message;
@@ -304,7 +327,7 @@ const renderConsole = () => {
   if (consoleEntries?.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'console-empty';
-    empty.textContent = 'No errors or warnings since this page loaded.';
+    empty.textContent = t('console.empty');
     rows.push(empty);
   }
   consoleList.replaceChildren(...rows);
@@ -326,13 +349,12 @@ const viewportChoice = (viewport) => {
 const pageTabs = document.createElement('div');
 pageTabs.className = 'page-tabs';
 pageTabs.setAttribute('role', 'tablist');
-pageTabs.setAttribute('aria-label', 'Pages');
+translated(() => pageTabs.setAttribute('aria-label', t('dock.pages')));
 
 const newTab = document.createElement('button');
 newTab.type = 'button';
 newTab.className = 'new-tab';
-newTab.title = 'New tab';
-newTab.setAttribute('aria-label', 'New tab');
+titled(newTab, 'dock.newTab');
 setIcon(newTab, (svg) => {
   addLine(svg, { x1: '12', y1: '5', x2: '12', y2: '19' });
   addLine(svg, { x1: '5', y1: '12', x2: '19', y2: '12' });
@@ -340,7 +362,7 @@ setIcon(newTab, (svg) => {
 
 const pageLabel = (tab) => {
   if (tab.title) return tab.title;
-  if (tab.url === 'about:blank') return 'New tab';
+  if (tab.url === 'about:blank') return t('dock.newTab');
   try {
     return new URL(tab.url).host || tab.url;
   } catch {
@@ -353,7 +375,7 @@ const renderPageTabs = (selected, disabled) => {
   newTab.hidden = !selected;
   newTab.disabled = disabled;
   const items = selected?.tabs ?? [];
-  const signature = JSON.stringify([items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
+  const signature = JSON.stringify([getLocale(), items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
   if (signature === pageTabsSignature) return;
   pageTabsSignature = signature;
   const focused = pageTabs.contains(document.activeElement) ? document.activeElement : null;
@@ -379,7 +401,7 @@ const renderPageTabs = (selected, disabled) => {
     close.tabIndex = tab.active ? 0 : -1;
     close.dataset.id = tab.id;
     close.disabled = disabled;
-    close.title = `Close ${pageLabel(tab)}`;
+    close.title = t('dock.closeTab', { page: pageLabel(tab) });
     close.setAttribute('aria-label', close.title);
     setIcon(close, (svg) => {
       addLine(svg, { x1: '7', y1: '7', x2: '17', y2: '17' });
@@ -408,7 +430,7 @@ const scopeForChat = (chat) => (chat
 const chatButton = document.createElement('button');
 chatButton.type = 'button';
 chatButton.className = 'chat-button';
-chatButton.textContent = 'Open for this chat';
+translated(() => { chatButton.textContent = t('dock.openForChat'); });
 chatButton.hidden = true;
 
 const divider = () => {
@@ -421,7 +443,7 @@ const divider = () => {
 const viewportGroup = document.createElement('div');
 viewportGroup.className = 'viewport-group';
 viewportGroup.setAttribute('role', 'group');
-viewportGroup.setAttribute('aria-label', 'Viewport');
+translated(() => viewportGroup.setAttribute('aria-label', t('viewport.group')));
 viewportGroup.append(mobileToggle, viewportSelect, rotate);
 
 const tabStrip = document.createElement('div');
@@ -463,7 +485,7 @@ const parseState = (body) => {
 
 const scopeLabel = (scope) => {
   const parts = String(scope.directory ?? '').split(/[\\/]/).filter(Boolean);
-  const directory = parts.at(-1) ?? 'project';
+  const directory = parts.at(-1) ?? t('dock.project');
   const session = String(scope.sessionId ?? 'unknown');
   return `${directory} · ${session.length > 12 ? `${session.slice(0, 12)}…` : session}`;
 };
@@ -491,7 +513,7 @@ const render = () => {
   const chat = currentChat();
   chatButton.hidden = !chat || Boolean(scopeForChat(chat));
   chatButton.disabled = requestPending || !usable;
-  if (chat) chatButton.title = `Open a browser for ${chat.title}`;
+  if (chat) chatButton.title = t('dock.openForChatTitle', { chat: chat.title });
   const options = scopes.map((scope) => [String(scope.id), scopeLabel(scope)]);
   const signature = JSON.stringify(options);
   if (signature !== scopeOptionsSignature) {
@@ -514,15 +536,13 @@ const render = () => {
   selectCompatibility.disabled = disabled;
   const compatibilityEnabled = selected?.nativeSelectCompatibility === true;
   selectCompatibility.setAttribute('aria-pressed', String(compatibilityEnabled));
-  const compatibilityLabel = compatibilityEnabled
-    ? 'Disable visible native select menus'
-    : 'Show native select menus in the shared browser';
+  const compatibilityLabel = t(compatibilityEnabled ? 'dock.selectMenusOn' : 'dock.selectMenusOff');
   selectCompatibility.title = compatibilityLabel;
   selectCompatibility.setAttribute('aria-label', compatibilityLabel);
   const devtoolsOpen = selected?.devtools === true;
   devtoolsToggle.disabled = disabled;
   devtoolsToggle.setAttribute('aria-pressed', String(devtoolsOpen));
-  const devtoolsLabel = devtoolsOpen ? 'Close Chrome DevTools and show the page' : 'Open Chrome DevTools for this page';
+  const devtoolsLabel = t(devtoolsOpen ? 'dock.devtoolsOpen' : 'dock.devtoolsClosed');
   devtoolsToggle.title = devtoolsLabel;
   devtoolsToggle.setAttribute('aria-label', devtoolsLabel);
 
@@ -533,19 +553,17 @@ const render = () => {
   const typingOpen = document.activeElement === typingField;
   keyboardToggle.disabled = !inControl;
   keyboardToggle.setAttribute('aria-pressed', String(typingOpen));
-  const keyboardLabel = typingOpen
-    ? 'Hide the keyboard'
-    : inControl ? 'Type into the page with the keyboard' : 'Tap a field in the page to take control, then type into it';
+  const keyboardLabel = t(typingOpen ? 'dock.keyboardHide' : inControl ? 'dock.keyboardType' : 'dock.keyboardTakeControl');
   keyboardToggle.title = keyboardLabel;
   keyboardToggle.setAttribute('aria-label', keyboardLabel);
 
   const { errors = 0, warnings = 0 } = selected?.problems ?? {};
   // An open console keeps its toggle even once the page has no problems.
   problems.hidden = errors + warnings === 0 && !consoleOpen;
-  errorCount.textContent = errors || !warnings ? `✕ ${errors}` : '';
-  warningCount.textContent = warnings ? `⚠ ${warnings}` : '';
+  errorCount.textContent = errors || !warnings ? `✕ ${formatNumber(errors)}` : '';
+  warningCount.textContent = warnings ? `⚠ ${formatNumber(warnings)}` : '';
   problems.setAttribute('aria-expanded', String(consoleOpen));
-  const problemsLabel = `${errors} ${errors === 1 ? 'error' : 'errors'} and ${warnings} ${warnings === 1 ? 'warning' : 'warnings'} on this page. ${consoleOpen ? 'Hide the list.' : 'Show them under the address bar.'}`;
+  const problemsLabel = `${t('dock.problems', { errors, warnings })} ${t(consoleOpen ? 'dock.problemsHide' : 'dock.problemsShow')}`;
   problems.title = problemsLabel;
   problems.setAttribute('aria-label', problemsLabel);
   renderConsole();
@@ -553,8 +571,9 @@ const render = () => {
   const dialog = selected?.dialog ?? null;
   dialogRow.hidden = !dialog;
   const dialogSignature = JSON.stringify(dialog);
+  const dialogText = dialog ? dialog.message || t('dialog.confirm') : '';
+  if (dialogMessage.textContent !== dialogText) dialogMessage.textContent = dialogText;
   if (dialog && dialogSignature !== shownDialog) {
-    dialogMessage.textContent = dialog.message || 'The page asks you to confirm';
     dialogMessage.title = dialog.message;
     dialogInput.hidden = dialog.type !== 'prompt';
     dialogInput.value = dialog.defaultPrompt;
@@ -565,12 +584,10 @@ const render = () => {
 
   const viewport = selected?.viewport ?? null;
   const choice = viewportChoice(viewport);
-  currentCustomOption.textContent = choice === 'custom' ? `Custom ${viewport.width} × ${viewport.height}` : '';
+  currentCustomOption.textContent = choice === 'custom' ? t('viewport.current', { width: pixels(viewport.width), height: pixels(viewport.height) }) : '';
   if (customSize.hidden) viewportSelect.value = choice === 'custom' ? 'current' : choice;
   viewportSelect.disabled = disabled || !viewport;
-  viewportSelect.title = viewport?.mode === 'fixed' && viewport.source === 'agent'
-    ? 'The agent chose this viewport. Pick another size to take it over.'
-    : 'Viewport size';
+  viewportSelect.title = t(viewport?.mode === 'fixed' && viewport.source === 'agent' ? 'viewport.agentChose' : 'viewport.size');
   rotate.hidden = viewport?.mode !== 'fixed';
   rotate.disabled = disabled;
   mobileToggle.disabled = disabled || !viewport;
@@ -578,7 +595,7 @@ const render = () => {
 
   let statusState = 'ready';
   let statusMessage = '';
-  let statusTitle = 'Click or type in the page to take control. Enter an address and press Enter to navigate.';
+  let statusTitle = t('status.ready');
   const notice = state?.notice ? `${scopeLabel(state.notice)}: ${state.notice.message}` : null;
   if (commandError || serviceError || notice || selected?.nativeSelectCompatibilityError) {
     statusState = 'error';
@@ -586,18 +603,14 @@ const render = () => {
     statusTitle = statusMessage;
   } else if (!selected) {
     statusState = 'waiting';
-    statusMessage = currentChat()
-      ? 'Open this chat\'s browser or ask the agent to use openchamber_web'
-      : 'Ask the agent to open a page with openchamber_web';
-    statusTitle = 'The browser starts with the agent\'s first browser action in a chat, or when you open it for the chat you are viewing.';
+    statusMessage = t(currentChat() ? 'status.waitingForChat' : 'status.waiting');
+    statusTitle = t('status.waitingTitle');
   } else if (state.controller === 'user') {
     statusState = 'user';
-    statusTitle = state.viewerInControl
-      ? 'You have control of the page, so this toolbar acts on it too.'
-      : 'Another viewer has control of the page. The toolbar works again once they hand it back.';
+    statusTitle = t(state.viewerInControl ? 'status.youControl' : 'status.otherControls');
   } else if (!usable) {
     statusState = 'agent';
-    statusTitle = 'Waiting for the agent action to finish';
+    statusTitle = t('status.agent');
   }
   status.dataset.state = statusState;
   status.dataset.message = statusMessage ? 'true' : 'false';
@@ -614,18 +627,18 @@ const request = async (path, payload) => {
   commandError = null;
   render();
   try {
-    const result = await host.serviceRequest({
+    const result = await host.serviceRequest(withLocale({
       method: 'POST',
       path,
       body: JSON.stringify(payload),
-    });
+    }));
     if (result.status < 200 || result.status >= 300) {
-      throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+      throw new Error(errorFromBody(result.body) ?? t('dock.serviceStatus', { status: result.status }));
     }
     state = parseState(result.body);
     return true;
   } catch (error) {
-    commandError = error instanceof Error ? error.message : 'Browser command failed';
+    commandError = error instanceof Error ? error.message : t('dock.commandFailed');
     return false;
   } finally {
     requestPending = false;
@@ -638,9 +651,10 @@ let viewerTheme = null;
 let reportedViewer = null;
 const syncViewer = () => {
   const payload = JSON.stringify({ devicePixelRatio: window.devicePixelRatio || 1, ...(viewerTheme ? { theme: viewerTheme } : {}) });
-  if (payload === reportedViewer) return;
-  reportedViewer = payload;
-  void host.serviceRequest({ method: 'POST', path: '/browser/viewer', body: payload })
+  // The page menu speaks the viewer's language, which goes in the query.
+  if (`${getLocale()} ${payload}` === reportedViewer) return;
+  reportedViewer = `${getLocale()} ${payload}`;
+  void host.serviceRequest(withLocale({ method: 'POST', path: '/browser/viewer', body: payload }))
     .then((result) => { if (result.status !== 200) reportedViewer = null; }, () => { reportedViewer = null; });
 };
 // A new ratio (another display, or zoom) goes out right away, ahead of the
@@ -658,21 +672,21 @@ const offerCopy = (copy) => {
   if (!copy || copy.id === lastCopyId) return;
   lastCopyId = copy.id;
   if (copy.text === null) {
-    void host.toast({ kind: 'error', message: 'This text is too long to copy from the shared browser.' }).catch(() => {});
+    void host.toast({ kind: 'error', message: t('dock.copyTooLong') }).catch(() => {});
     return;
   }
   if (!copy.text) {
-    void host.toast({ kind: 'info', message: 'Select text on the page to copy it.' }).catch(() => {});
+    void host.toast({ kind: 'info', message: t('dock.copySelectFirst') }).catch(() => {});
     return;
   }
-  void host.writeClipboard(copy.text).catch(() => host.toast({ kind: 'info', message: 'The copied text is ready.', copy: { text: copy.text } })).catch(() => {});
+  void host.writeClipboard(copy.text).catch(() => host.toast({ kind: 'info', message: t('dock.copyReady'), copy: { text: copy.text } })).catch(() => {});
 };
 
 const refresh = async () => {
   if (refreshPending || requestPending) return;
   refreshPending = true;
   try {
-    const result = await host.serviceRequest({ method: 'GET', path: '/browser/state', ...(consoleOpen ? { query: { problems: '1' } } : {}) });
+    const result = await host.serviceRequest(withLocale({ method: 'GET', path: '/browser/state', ...(consoleOpen ? { query: { problems: '1' } } : {}) }));
     if (result.status === 200) {
       state = parseState(result.body);
       // Command answers carry no list, so the console keeps the last one it got.
@@ -684,7 +698,7 @@ const refresh = async () => {
       render();
     }
   } catch (error) {
-    serviceError = error instanceof Error ? error.message : 'Browser service unavailable';
+    serviceError = error instanceof Error ? error.message : t('dock.serviceUnavailable');
     render();
   } finally {
     refreshPending = false;
@@ -944,14 +958,14 @@ const sendTyping = (events) => {
   if (!events.length) return;
   typing = typing.then(async () => {
     if (!state) return;
-    const result = await host.serviceRequest({
+    const result = await host.serviceRequest(withLocale({
       method: 'POST',
       path: '/browser/type',
       body: JSON.stringify({ events, generation: state.generation }),
-    });
-    if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+    }));
+    if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? t('dock.serviceStatus', { status: result.status }));
   }).catch((error) => {
-    commandError = error instanceof Error ? error.message : 'Typing failed';
+    commandError = error instanceof Error ? error.message : t('dock.typingFailed');
     render();
   });
 };

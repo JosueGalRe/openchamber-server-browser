@@ -2,6 +2,7 @@
 // pushed batches over a socket; here the inspector page polls with a cursor.
 import crypto from 'node:crypto';
 import { boundedString, formatConsoleEvent, formatHeaders, formatRemoteObject, normalizeBody, redactUrl } from './inspector-format.js';
+import { PhraseError } from './phrase.js';
 
 const MAX_CONSOLE_ROWS = 300;
 const MAX_NETWORK_ROWS = 200;
@@ -15,19 +16,19 @@ const OPERATION_TIMEOUT_MS = 5_000;
 const CAPTURE_IDLE_MS = 30_000;
 
 const MESSAGES = Object.freeze({
-  UNAVAILABLE: 'The inspector needs an open browser tab',
-  INVALID_REQUEST: 'The inspector request is invalid or another request is still running',
-  CAPTURE_GONE: 'This inspector capture is no longer available',
-  EVALUATION_FAILED: 'Could not run JavaScript in this page',
-  EVALUATION_TIMEOUT: 'JavaScript evaluation exceeded the time limit',
-  REQUEST_GONE: 'This captured request is no longer available',
-  REQUEST_FAILED: 'Could not read the captured request',
-  CAPTURE_FAILED: 'Could not start the browser inspector',
-  AGENT_ACTIVE: 'The agent is using the browser; run JavaScript once its action finishes',
-  DIALOG_OPEN: 'The page is waiting for an answer to its dialog; answer it in the panel first',
+  UNAVAILABLE: 'inspectorError.unavailable',
+  INVALID_REQUEST: 'inspectorError.invalidRequest',
+  CAPTURE_GONE: 'inspectorError.captureGone',
+  EVALUATION_FAILED: 'inspectorError.evaluationFailed',
+  EVALUATION_TIMEOUT: 'inspectorError.evaluationTimeout',
+  REQUEST_GONE: 'inspectorError.requestGone',
+  REQUEST_FAILED: 'inspectorError.requestFailed',
+  CAPTURE_FAILED: 'inspectorError.captureFailed',
+  AGENT_ACTIVE: 'inspectorError.agentActive',
+  DIALOG_OPEN: 'error.dialogOpen',
 });
 
-export class InspectorError extends Error {
+export class InspectorError extends PhraseError {
   constructor(code) {
     super(MESSAGES[code]);
     this.code = code;

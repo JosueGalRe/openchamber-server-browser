@@ -4281,6 +4281,438 @@ var normalizeBody = (body, base64Encoded, mimeType) => {
   return { text: text2.slice(0, BODY_LIMIT), truncated: truncated || text2.length > BODY_LIMIT, supported: true };
 };
 
+// src/i18n.ts
+var LOCALES = ["en", "es"];
+var match = (tag) => {
+  const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
+  return LOCALES.find((one) => one === base) ?? null;
+};
+var pickLocale = (tag) => match(tag) ?? "en";
+var current = "en";
+var track = () => {
+};
+var getLocale = () => {
+  track();
+  return current;
+};
+var made = /* @__PURE__ */ new Map();
+var cached = (kind, locale, options, make) => {
+  const key = `${kind} ${locale} ${JSON.stringify(options)}`;
+  if (!made.has(key)) made.set(key, make());
+  return made.get(key);
+};
+var formatNumber = (value, { locale = getLocale(), ...options } = {}) => cached("n", locale, options, () => new Intl.NumberFormat(locale, options)).format(value);
+var UNITS = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 7],
+  ["week", 4.35],
+  ["month", 12],
+  ["year", Number.POSITIVE_INFINITY]
+];
+var PLURAL = /\{(\w+), plural,((?:\s*=?\w+\s*\{(?:[^{}]|\{\w+\})*\})+)\s*\}/g;
+var FORM = /(=?\w+)\s*\{((?:[^{}]|\{\w+\})*)\}/g;
+var interpolate = (template, params = {}, locale = getLocale()) => template.replaceAll(PLURAL, (_, name, forms) => {
+  const count = Number(params[name]);
+  const rules = cached("p", locale, {}, () => new Intl.PluralRules(locale));
+  const found = new Map([...forms.matchAll(FORM)].map(([, which, text2]) => [which, text2]));
+  const form = found.get(`=${count}`) ?? found.get(rules.select(count)) ?? found.get("other");
+  return (form ?? "").replaceAll("#", `{${name}}`);
+}).replaceAll(/\{(\w+)\}/g, (whole, name) => {
+  const value = params[name];
+  if (value === void 0) return whole;
+  return typeof value === "number" ? formatNumber(value, { locale }) : value;
+});
+var createTranslate = (dictionaries) => (key, params, locale = getLocale()) => interpolate(dictionaries[locale][key], params, locale);
+
+// src/messages.en.ts
+var en = {
+  "common.cancel": "Cancel",
+  "common.yes": "Yes",
+  "common.no": "No",
+  "nav.back": "Back",
+  "nav.forward": "Forward",
+  "nav.reload": "Reload",
+  "nav.stop": "Stop loading",
+  "dock.session": "Browser session",
+  "dock.typingField": "Text to type into the page",
+  "dock.address": "Address",
+  "dock.pages": "Pages",
+  "dock.newTab": "New tab",
+  "dock.closeTab": "Close {page}",
+  "dock.openForChat": "Open for this chat",
+  "dock.openForChatTitle": "Open a browser for {chat}",
+  "dock.project": "project",
+  "dock.selectMenusOn": "Disable visible native select menus",
+  "dock.selectMenusOff": "Show native select menus in the shared browser",
+  "dock.devtoolsOpen": "Close Chrome DevTools and show the page",
+  "dock.devtoolsClosed": "Open Chrome DevTools for this page",
+  "dock.keyboardHide": "Hide the keyboard",
+  "dock.keyboardType": "Type into the page with the keyboard",
+  "dock.keyboardTakeControl": "Tap a field in the page to take control, then type into it",
+  "dock.problems": "{errors, plural, one {# error} other {# errors}} and {warnings, plural, one {# warning} other {# warnings}} on this page.",
+  "dock.problemsHide": "Hide the list.",
+  "dock.problemsShow": "Show them under the address bar.",
+  "dock.serviceStatus": "Service returned {status}",
+  "dock.commandFailed": "Browser command failed",
+  "dock.serviceUnavailable": "Browser service unavailable",
+  "dock.typingFailed": "Typing failed",
+  "dock.copyTooLong": "This text is too long to copy from the shared browser.",
+  "dock.copySelectFirst": "Select text on the page to copy it.",
+  "dock.copyReady": "The copied text is ready.",
+  "viewport.group": "Viewport",
+  "viewport.size": "Viewport size",
+  "viewport.fit": "Fit panel",
+  "viewport.mobile": "Mobile",
+  "viewport.tablet": "Tablet",
+  "viewport.desktop": "Desktop",
+  "viewport.preset": "{name} {width} \xD7 {height}",
+  "viewport.custom": "Custom size\u2026",
+  "viewport.current": "Custom {width} \xD7 {height}",
+  "viewport.rotate": "Rotate the viewport",
+  "viewport.emulateMobile": "Emulate a mobile device",
+  "viewport.width": "Viewport width",
+  "viewport.height": "Viewport height",
+  "viewport.pixels": "A whole number of pixels up to {max}",
+  "viewport.apply": "Apply this size",
+  "viewport.agentChose": "The agent chose this viewport. Pick another size to take it over.",
+  "console.label": "Page errors and warnings",
+  "console.header": "Errors and warnings since this page loaded. Browser inspector, under Extension pages, has the full console and network.",
+  "console.list": "Errors and warnings since this page loaded",
+  "console.error": "Error",
+  "console.warning": "Warning",
+  "console.empty": "No errors or warnings since this page loaded.",
+  "dialog.label": "The page asks",
+  "dialog.answer": "Answer",
+  "dialog.ok": "OK",
+  "dialog.confirm": "The page asks you to confirm",
+  "status.ready": "Click or type in the page to take control. Enter an address and press Enter to navigate.",
+  "status.waitingForChat": "Open this chat's browser or ask the agent to use openchamber_web",
+  "status.waiting": "Ask the agent to open a page with openchamber_web",
+  "status.waitingTitle": "The browser starts with the agent's first browser action in a chat, or when you open it for the chat you are viewing.",
+  "status.youControl": "You have control of the page, so this toolbar acts on it too.",
+  "status.otherControls": "Another viewer has control of the page. The toolbar works again once they hand it back.",
+  "status.agent": "Waiting for the agent action to finish",
+  "inspector.title": "Browser inspector",
+  "inspector.starting": "Starting capture",
+  "inspector.hint": "Capture starts when you open the inspector. Closing it clears captured data.",
+  "inspector.emptyTitle": "Open a page in Server Browser to inspect it",
+  "inspector.emptyBody": "The inspector follows the tab visible in Server Browser and checks again every two seconds.",
+  "inspector.console": "Console",
+  "inspector.consoleMessages": "Console messages",
+  "inspector.runPlaceholder": "Run JavaScript in the page",
+  "inspector.runLabel": "JavaScript to run in the page",
+  "inspector.runHint": "Ctrl/Cmd+Enter to run. Enter adds a new line.",
+  "inspector.network": "Network",
+  "inspector.requests": "Captured requests",
+  "inspector.details": "Request details",
+  "inspector.method": "Method",
+  "inspector.status": "Status",
+  "inspector.url": "URL",
+  "inspector.type": "Type",
+  "inspector.size": "Size",
+  "inspector.time": "Time",
+  "inspector.filter": "Filter messages or requests",
+  "inspector.filterLabel": "Filter inspector entries",
+  "inspector.omitted": "Entries omitted: {n}",
+  "inspector.debug": "Debug",
+  "inspector.info": "Info",
+  "inspector.log": "Log",
+  "inspector.warning": "Warning",
+  "inspector.error": "Error",
+  "inspector.command": "Command",
+  "inspector.result": "Result",
+  "inspector.errorResult": "Error result",
+  "inspector.truncated": "Truncated",
+  "inspector.pending": "Pending",
+  "inspector.failed": "Failed",
+  "inspector.complete": "Complete",
+  "inspector.cached": "{type} (cache)",
+  "inspector.milliseconds": "{ms} ms",
+  "inspector.closeDetails": "Close request details",
+  "inspector.general": "General",
+  "inspector.contentType": "Content type",
+  "inspector.state": "State",
+  "inspector.duration": "Duration",
+  "inspector.transferred": "Transferred",
+  "inspector.fromCache": "From cache",
+  "inspector.failure": "Failure",
+  "inspector.unavailable": "Unavailable",
+  "inspector.noHeaders": "No headers available.",
+  "inspector.requestHeaders": "Request headers",
+  "inspector.responseHeaders": "Response headers",
+  "inspector.bodies": "Bodies",
+  "inspector.loadBodies": "Load bodies",
+  "inspector.requestBody": "Request body",
+  "inspector.responseBody": "Response body",
+  "inspector.noBody": "No body available.",
+  "inspector.previewTruncated": "Preview truncated.",
+  "inspector.bodyNotRequested": "Bodies are loaded only when you request them.",
+  "inspector.bodyUnavailable": "Bodies are no longer available for this request.",
+  "inspector.bodyUnsupported": "Body preview is not supported for this response.",
+  "inspector.noPage": "No browser page is visible",
+  "inspector.captureFailed": "Could not start capture",
+  "inspector.tryAgain": "Try again",
+  "inspector.visibleTab": "the visible tab",
+  "inspector.capturing": "Capturing {tab}",
+  "inspector.capturingNewTab": "Capturing a new tab",
+  "inspector.clear": "Clear",
+  "inspector.previous": "Previous command",
+  "inspector.next": "Next command",
+  "inspector.run": "Run",
+  "inspector.running": "Running",
+  "inspector.tooLong": "Enter JavaScript with at most {max} characters.",
+  "inspector.notCapturing": "The inspector is not capturing a page yet.",
+  "inspector.evaluationTimeout": "JavaScript timed out. The page may still be running it.",
+  "inspector.evaluationFailed": "Could not run the JavaScript. Try again.",
+  "inspector.busy": "Another command is still running, or the JavaScript is too long.",
+  "inspector.requestGone": "This request is no longer available.",
+  "inspector.requestFailed": "Could not load request details. Try again.",
+  "inspector.serviceStatus": "The browser service answered {status}",
+  "inspectorError.unavailable": "The inspector needs an open browser tab",
+  "inspectorError.invalidRequest": "The inspector request is invalid or another request is still running",
+  "inspectorError.captureGone": "This inspector capture is no longer available",
+  "inspectorError.evaluationFailed": "Could not run JavaScript in this page",
+  "inspectorError.evaluationTimeout": "JavaScript evaluation exceeded the time limit",
+  "inspectorError.requestGone": "This captured request is no longer available",
+  "inspectorError.requestFailed": "Could not read the captured request",
+  "inspectorError.captureFailed": "Could not start the browser inspector",
+  "inspectorError.agentActive": "The agent is using the browser; run JavaScript once its action finishes",
+  "section.memory": "Memory of the server's Chrome for {n, plural, one {one browser} other {# browsers}}, across all projects",
+  "section.agentWorking": "Agent working",
+  "section.youControl": "You have control",
+  "section.idle": "Idle",
+  "section.tabs": "{n, plural, one {# tab} other {# tabs}}",
+  "section.chat": "chat {id}",
+  "section.close": "Close",
+  "section.closeConfirm": "Close it?",
+  "section.noneInProject": "No browser in this project. The agent opens one with openchamber_web.",
+  "section.noneYet": "No browser yet. The agent opens one with openchamber_web.",
+  "menu.copy": "Copy",
+  "menu.paste": "Paste",
+  "notice.chromeStopped": "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
+  "error.dockLocked": "Dock controls are available only while the shared surface is idle or to the viewer in control",
+  "error.viewChanged": "The browser view changed before the dock command ran",
+  "error.dialogOpen": "The page is waiting for an answer to its dialog; answer it in the panel first",
+  "error.noScope": "No browser scope is available yet",
+  "error.scopeGone": "The selected browser scope no longer exists",
+  "error.scopeLimit": "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
+  "error.alreadyClosed": "This browser is already closed",
+  "error.tapToType": "Tap the page to take control, then type",
+  "error.tabGone": "That tab is no longer open",
+  "error.absoluteUrl": "Open an absolute http(s) URL",
+  "error.navigationFailed": "Navigation failed: {reason}",
+  "error.nothingBack": "There is nothing to go back to",
+  "error.nothingForward": "There is nothing to go forward to",
+  "error.noDialog": "The page has no dialog open",
+  "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+  "error.cancelled": "Browser action was cancelled",
+  "error.timeout": "The page did not respond in time",
+  "error.unknown": "Unknown browser state"
+};
+
+// src/messages.es.ts
+var es = {
+  "common.cancel": "Cancelar",
+  "common.yes": "S\xED",
+  "common.no": "No",
+  "nav.back": "Atr\xE1s",
+  "nav.forward": "Adelante",
+  "nav.reload": "Recargar",
+  "nav.stop": "Detener la carga",
+  "dock.session": "Sesi\xF3n del navegador",
+  "dock.typingField": "Texto para escribir en la p\xE1gina",
+  "dock.address": "Direcci\xF3n",
+  "dock.pages": "P\xE1ginas",
+  "dock.newTab": "Pesta\xF1a nueva",
+  "dock.closeTab": "Cerrar {page}",
+  "dock.openForChat": "Abrir para este chat",
+  "dock.openForChatTitle": "Abrir un navegador para {chat}",
+  "dock.project": "proyecto",
+  "dock.selectMenusOn": "Desactivar los men\xFAs de selecci\xF3n nativos visibles",
+  "dock.selectMenusOff": "Mostrar los men\xFAs de selecci\xF3n nativos en el navegador compartido",
+  "dock.devtoolsOpen": "Cerrar las DevTools de Chrome y mostrar la p\xE1gina",
+  "dock.devtoolsClosed": "Abrir las DevTools de Chrome para esta p\xE1gina",
+  "dock.keyboardHide": "Ocultar el teclado",
+  "dock.keyboardType": "Escribir en la p\xE1gina con el teclado",
+  "dock.keyboardTakeControl": "Toca un campo de la p\xE1gina para tomar el control y luego escribe en \xE9l",
+  "dock.problems": "{errors, plural, one {# error} other {# errores}} y {warnings, plural, one {# aviso} other {# avisos}} en esta p\xE1gina.",
+  "dock.problemsHide": "Ocultar la lista.",
+  "dock.problemsShow": "Mostrarlos bajo la barra de direcciones.",
+  "dock.serviceStatus": "El servicio respondi\xF3 {status}",
+  "dock.commandFailed": "Fall\xF3 la orden al navegador",
+  "dock.serviceUnavailable": "El servicio del navegador no est\xE1 disponible",
+  "dock.typingFailed": "No se pudo escribir",
+  "dock.copyTooLong": "Este texto es demasiado largo para copiarlo desde el navegador compartido.",
+  "dock.copySelectFirst": "Selecciona texto en la p\xE1gina para copiarlo.",
+  "dock.copyReady": "El texto copiado est\xE1 listo.",
+  "viewport.group": "Ventana",
+  "viewport.size": "Tama\xF1o de la ventana",
+  "viewport.fit": "Ajustar al panel",
+  "viewport.mobile": "M\xF3vil",
+  "viewport.tablet": "Tableta",
+  "viewport.desktop": "Escritorio",
+  "viewport.preset": "{name} {width} \xD7 {height}",
+  "viewport.custom": "Otro tama\xF1o\u2026",
+  "viewport.current": "Otro: {width} \xD7 {height}",
+  "viewport.rotate": "Girar la ventana",
+  "viewport.emulateMobile": "Emular un dispositivo m\xF3vil",
+  "viewport.width": "Ancho de la ventana",
+  "viewport.height": "Alto de la ventana",
+  "viewport.pixels": "Un n\xFAmero entero de p\xEDxeles hasta {max}",
+  "viewport.apply": "Aplicar este tama\xF1o",
+  "viewport.agentChose": "El agente eligi\xF3 este tama\xF1o. Elige otro para tomarlo t\xFA.",
+  "console.label": "Errores y avisos de la p\xE1gina",
+  "console.header": "Errores y avisos desde que carg\xF3 esta p\xE1gina. Browser inspector, en P\xE1ginas de extensiones, tiene la consola y la red completas.",
+  "console.list": "Errores y avisos desde que carg\xF3 esta p\xE1gina",
+  "console.error": "Error",
+  "console.warning": "Aviso",
+  "console.empty": "Ning\xFAn error ni aviso desde que carg\xF3 esta p\xE1gina.",
+  "dialog.label": "La p\xE1gina pregunta",
+  "dialog.answer": "Respuesta",
+  "dialog.ok": "Aceptar",
+  "dialog.confirm": "La p\xE1gina te pide confirmar",
+  "status.ready": "Haz clic o escribe en la p\xE1gina para tomar el control. Escribe una direcci\xF3n y pulsa Intro para ir a ella.",
+  "status.waitingForChat": "Abre el navegador de este chat o pide al agente que use openchamber_web",
+  "status.waiting": "Pide al agente que abra una p\xE1gina con openchamber_web",
+  "status.waitingTitle": "El navegador arranca con la primera acci\xF3n del agente en un chat, o cuando lo abres para el chat que est\xE1s viendo.",
+  "status.youControl": "Tienes el control de la p\xE1gina, as\xED que esta barra tambi\xE9n act\xFAa sobre ella.",
+  "status.otherControls": "Otra persona tiene el control de la p\xE1gina. La barra vuelve a funcionar cuando lo devuelva.",
+  "status.agent": "Esperando a que termine la acci\xF3n del agente",
+  "inspector.title": "Inspector del navegador",
+  "inspector.starting": "Iniciando la captura",
+  "inspector.hint": "La captura empieza al abrir el inspector. Al cerrarlo se borra lo capturado.",
+  "inspector.emptyTitle": "Abre una p\xE1gina en Server Browser para inspeccionarla",
+  "inspector.emptyBody": "El inspector sigue la pesta\xF1a visible en Server Browser y vuelve a revisar cada dos segundos.",
+  "inspector.console": "Consola",
+  "inspector.consoleMessages": "Mensajes de la consola",
+  "inspector.runPlaceholder": "Ejecuta JavaScript en la p\xE1gina",
+  "inspector.runLabel": "JavaScript para ejecutar en la p\xE1gina",
+  "inspector.runHint": "Ctrl/Cmd+Intro para ejecutar. Intro a\xF1ade una l\xEDnea.",
+  "inspector.network": "Red",
+  "inspector.requests": "Solicitudes capturadas",
+  "inspector.details": "Detalles de la solicitud",
+  "inspector.method": "M\xE9todo",
+  "inspector.status": "Estado",
+  "inspector.url": "URL",
+  "inspector.type": "Tipo",
+  "inspector.size": "Tama\xF1o",
+  "inspector.time": "Tiempo",
+  "inspector.filter": "Filtrar mensajes o solicitudes",
+  "inspector.filterLabel": "Filtrar las entradas del inspector",
+  "inspector.omitted": "Entradas omitidas: {n}",
+  "inspector.debug": "Depuraci\xF3n",
+  "inspector.info": "Info",
+  "inspector.log": "Log",
+  "inspector.warning": "Aviso",
+  "inspector.error": "Error",
+  "inspector.command": "Orden",
+  "inspector.result": "Resultado",
+  "inspector.errorResult": "Resultado con error",
+  "inspector.truncated": "Recortado",
+  "inspector.pending": "Pendiente",
+  "inspector.failed": "Fallida",
+  "inspector.complete": "Completa",
+  "inspector.cached": "{type} (cach\xE9)",
+  "inspector.milliseconds": "{ms} ms",
+  "inspector.closeDetails": "Cerrar los detalles de la solicitud",
+  "inspector.general": "General",
+  "inspector.contentType": "Tipo de contenido",
+  "inspector.state": "Situaci\xF3n",
+  "inspector.duration": "Duraci\xF3n",
+  "inspector.transferred": "Transferido",
+  "inspector.fromCache": "De la cach\xE9",
+  "inspector.failure": "Fallo",
+  "inspector.unavailable": "No disponible",
+  "inspector.noHeaders": "No hay encabezados.",
+  "inspector.requestHeaders": "Encabezados de la solicitud",
+  "inspector.responseHeaders": "Encabezados de la respuesta",
+  "inspector.bodies": "Cuerpos",
+  "inspector.loadBodies": "Cargar los cuerpos",
+  "inspector.requestBody": "Cuerpo de la solicitud",
+  "inspector.responseBody": "Cuerpo de la respuesta",
+  "inspector.noBody": "No hay cuerpo.",
+  "inspector.previewTruncated": "Vista previa recortada.",
+  "inspector.bodyNotRequested": "Los cuerpos se cargan solo cuando los pides.",
+  "inspector.bodyUnavailable": "Los cuerpos de esta solicitud ya no est\xE1n disponibles.",
+  "inspector.bodyUnsupported": "No se puede previsualizar el cuerpo de esta respuesta.",
+  "inspector.noPage": "No hay ninguna p\xE1gina del navegador visible",
+  "inspector.captureFailed": "No se pudo iniciar la captura",
+  "inspector.tryAgain": "Reintentar",
+  "inspector.visibleTab": "la pesta\xF1a visible",
+  "inspector.capturing": "Capturando {tab}",
+  "inspector.capturingNewTab": "Capturando una pesta\xF1a nueva",
+  "inspector.clear": "Limpiar",
+  "inspector.previous": "Orden anterior",
+  "inspector.next": "Orden siguiente",
+  "inspector.run": "Ejecutar",
+  "inspector.running": "Ejecutando",
+  "inspector.tooLong": "Escribe JavaScript de {max} caracteres como m\xE1ximo.",
+  "inspector.notCapturing": "El inspector todav\xEDa no est\xE1 capturando una p\xE1gina.",
+  "inspector.evaluationTimeout": "El JavaScript super\xF3 el tiempo. Puede que la p\xE1gina a\xFAn lo est\xE9 ejecutando.",
+  "inspector.evaluationFailed": "No se pudo ejecutar el JavaScript. Int\xE9ntalo de nuevo.",
+  "inspector.busy": "Otra orden sigue en curso, o el JavaScript es demasiado largo.",
+  "inspector.requestGone": "Esta solicitud ya no est\xE1 disponible.",
+  "inspector.requestFailed": "No se pudieron cargar los detalles de la solicitud. Int\xE9ntalo de nuevo.",
+  "inspector.serviceStatus": "El servicio del navegador respondi\xF3 {status}",
+  "inspectorError.unavailable": "El inspector necesita una pesta\xF1a abierta del navegador",
+  "inspectorError.invalidRequest": "La solicitud al inspector no es v\xE1lida u otra solicitud sigue en curso",
+  "inspectorError.captureGone": "Esta captura del inspector ya no est\xE1 disponible",
+  "inspectorError.evaluationFailed": "No se pudo ejecutar JavaScript en esta p\xE1gina",
+  "inspectorError.evaluationTimeout": "La evaluaci\xF3n de JavaScript super\xF3 el tiempo l\xEDmite",
+  "inspectorError.requestGone": "Esta solicitud capturada ya no est\xE1 disponible",
+  "inspectorError.requestFailed": "No se pudo leer la solicitud capturada",
+  "inspectorError.captureFailed": "No se pudo iniciar el inspector del navegador",
+  "inspectorError.agentActive": "El agente est\xE1 usando el navegador; ejecuta JavaScript cuando termine su acci\xF3n",
+  "section.memory": "Memoria del Chrome del servidor para {n, plural, one {un navegador} other {# navegadores}}, en todos los proyectos",
+  "section.agentWorking": "El agente trabaja",
+  "section.youControl": "Tienes el control",
+  "section.idle": "Inactivo",
+  "section.tabs": "{n, plural, one {# pesta\xF1a} other {# pesta\xF1as}}",
+  "section.chat": "chat {id}",
+  "section.close": "Cerrar",
+  "section.closeConfirm": "\xBFCerrarlo?",
+  "section.noneInProject": "Ning\xFAn navegador en este proyecto. El agente abre uno con openchamber_web.",
+  "section.noneYet": "Todav\xEDa no hay navegador. El agente abre uno con openchamber_web.",
+  "menu.copy": "Copiar",
+  "menu.paste": "Pegar",
+  "notice.chromeStopped": "Chrome se detuvo inesperadamente. La pr\xF3xima acci\xF3n del navegador en este chat abre uno nuevo.",
+  "error.dockLocked": "Los controles de la barra solo funcionan mientras nadie usa la superficie compartida, o para quien tiene el control",
+  "error.viewChanged": "La vista del navegador cambi\xF3 antes de que se ejecutara la orden",
+  "error.dialogOpen": "La p\xE1gina espera una respuesta a su di\xE1logo; resp\xF3ndelo primero en el panel",
+  "error.noScope": "Todav\xEDa no hay ning\xFAn navegador disponible",
+  "error.scopeGone": "El navegador elegido ya no existe",
+  "error.scopeLimit": "El l\xEDmite de navegadores ({max}) est\xE1 ocupado por chats activos en el \xFAltimo minuto; int\xE9ntalo de nuevo en un momento",
+  "error.alreadyClosed": "Este navegador ya est\xE1 cerrado",
+  "error.tapToType": "Toca la p\xE1gina para tomar el control y luego escribe",
+  "error.tabGone": "Esa pesta\xF1a ya no est\xE1 abierta",
+  "error.absoluteUrl": "Abre una URL http(s) absoluta",
+  "error.navigationFailed": "Fall\xF3 la navegaci\xF3n: {reason}",
+  "error.nothingBack": "No hay nada a lo que volver",
+  "error.nothingForward": "No hay nada a lo que avanzar",
+  "error.noDialog": "La p\xE1gina no tiene ning\xFAn di\xE1logo abierto",
+  "error.chromeStopped": "El Chrome de este chat se detuvo inesperadamente; repite la acci\xF3n para abrir un navegador nuevo",
+  "error.cancelled": "Se cancel\xF3 la acci\xF3n del navegador",
+  "error.timeout": "La p\xE1gina no respondi\xF3 a tiempo",
+  "error.unknown": "Estado del navegador desconocido"
+};
+
+// src/messages.ts
+var t = createTranslate({ en, es });
+
+// src/phrase.js
+var PhraseError = class extends Error {
+  constructor(key, params) {
+    super(t(key, params, "en"));
+    this.key = key;
+    this.params = params;
+  }
+  say(locale) {
+    return t(this.key, this.params, locale);
+  }
+};
+
 // src/inspector.js
 var MAX_CONSOLE_ROWS = 300;
 var MAX_NETWORK_ROWS = 200;
@@ -4292,18 +4724,18 @@ var MAX_EXPRESSION_CHARS = 16e3;
 var OPERATION_TIMEOUT_MS = 5e3;
 var CAPTURE_IDLE_MS = 3e4;
 var MESSAGES = Object.freeze({
-  UNAVAILABLE: "The inspector needs an open browser tab",
-  INVALID_REQUEST: "The inspector request is invalid or another request is still running",
-  CAPTURE_GONE: "This inspector capture is no longer available",
-  EVALUATION_FAILED: "Could not run JavaScript in this page",
-  EVALUATION_TIMEOUT: "JavaScript evaluation exceeded the time limit",
-  REQUEST_GONE: "This captured request is no longer available",
-  REQUEST_FAILED: "Could not read the captured request",
-  CAPTURE_FAILED: "Could not start the browser inspector",
-  AGENT_ACTIVE: "The agent is using the browser; run JavaScript once its action finishes",
-  DIALOG_OPEN: "The page is waiting for an answer to its dialog; answer it in the panel first"
+  UNAVAILABLE: "inspectorError.unavailable",
+  INVALID_REQUEST: "inspectorError.invalidRequest",
+  CAPTURE_GONE: "inspectorError.captureGone",
+  EVALUATION_FAILED: "inspectorError.evaluationFailed",
+  EVALUATION_TIMEOUT: "inspectorError.evaluationTimeout",
+  REQUEST_GONE: "inspectorError.requestGone",
+  REQUEST_FAILED: "inspectorError.requestFailed",
+  CAPTURE_FAILED: "inspectorError.captureFailed",
+  AGENT_ACTIVE: "inspectorError.agentActive",
+  DIALOG_OPEN: "error.dialogOpen"
 });
-var InspectorError = class extends Error {
+var InspectorError = class extends PhraseError {
   constructor(code) {
     super(MESSAGES[code]);
     this.code = code;
@@ -4398,12 +4830,12 @@ var createCapture = ({ captureId, tab, startedAt }) => {
     }
     const requestId = boundedString(params?.requestId, 129);
     if (!requestId || requestId.length > 128) return;
-    const current = networkRows.get(activeRequests.get(requestId));
+    const current2 = networkRows.get(activeRequests.get(requestId));
     if (method === "Network.requestWillBeSent") {
       if (!params.request || !Number.isFinite(params.timestamp)) return;
-      if (current) {
+      if (current2) {
         if (!params.redirectResponse) return;
-        store(networkRows, { ...completeResponse(current, params.redirectResponse, params.timestamp, "complete"), redirected: true });
+        store(networkRows, { ...completeResponse(current2, params.redirectResponse, params.timestamp, "complete"), redirected: true });
       }
       const headers = formatHeaders(params.request.headers);
       const timestamp = params.wallTime * 1e3;
@@ -4436,21 +4868,21 @@ var createCapture = ({ captureId, tab, startedAt }) => {
       trim();
       return;
     }
-    if (!current) return;
+    if (!current2) return;
     if (method === "Network.responseReceived") {
-      store(networkRows, completeResponse(current, params.response, params.timestamp));
+      store(networkRows, completeResponse(current2, params.response, params.timestamp));
     } else if (method === "Network.requestServedFromCache") {
-      store(networkRows, { ...current, row: { ...current.row, fromCache: true } });
+      store(networkRows, { ...current2, row: { ...current2.row, fromCache: true } });
     } else if (method === "Network.loadingFinished" || method === "Network.loadingFailed") {
       const failed = method === "Network.loadingFailed";
       const networkError = boundedString(params.errorText, 1024);
       store(networkRows, {
-        ...current,
+        ...current2,
         row: {
-          ...current.row,
+          ...current2.row,
           state: failed ? "failed" : "complete",
-          encodedBytes: failed ? current.row.encodedBytes : finiteOrNull(params.encodedDataLength),
-          durationMs: Number.isFinite(params.timestamp) ? finiteOrNull(Math.max(0, (params.timestamp - current.started) * 1e3)) : null,
+          encodedBytes: failed ? current2.row.encodedBytes : finiteOrNull(params.encodedDataLength),
+          durationMs: Number.isFinite(params.timestamp) ? finiteOrNull(Math.max(0, (params.timestamp - current2.started) * 1e3)) : null,
           failureText: failed ? params.canceled === true ? "Request canceled" : /^net::ERR_[A-Z0-9_]+$/.test(networkError) ? networkError : params.blockedReason ? "Request blocked" : "Request failed" : null
         }
       });
@@ -4652,15 +5084,15 @@ var createInspector = ({ send }) => {
             unavailable = true;
           }
         }
-        const current = capture.request(entryId);
-        if (!current) throw new InspectorError("REQUEST_GONE");
-        if (current.redirected) return { ...response, requestBody: null, bodyState: "unsupported" };
-        if (current.row.state !== "complete") unavailable = true;
-        else if (!normalizeBody("", false, current.row.mimeType).supported) unsupported = true;
+        const current2 = capture.request(entryId);
+        if (!current2) throw new InspectorError("REQUEST_GONE");
+        if (current2.redirected) return { ...response, requestBody: null, bodyState: "unsupported" };
+        if (current2.row.state !== "complete") unavailable = true;
+        else if (!normalizeBody("", false, current2.row.mimeType).supported) unsupported = true;
         else {
           try {
             const result = await send(sessionId, "Network.getResponseBody", { requestId: entry.requestId });
-            const body = normalizeBody(result.body, result.base64Encoded, current.row.mimeType);
+            const body = normalizeBody(result.body, result.base64Encoded, current2.row.mimeType);
             response.responseBody = body.text;
             response.truncated ||= body.truncated;
             unsupported ||= !body.supported;
@@ -4819,7 +5251,7 @@ var createBrowserManager = ({
     if (scopes.size >= maxScopes) {
       const oldest = [...scopes.values()].filter((candidate) => now() - candidate.lastActivityAt >= EVICTABLE_AFTER_MS).reduce((best, candidate) => !best || candidate.lastActivityAt < best.lastActivityAt ? candidate : best, null);
       if (!oldest) {
-        throw new Error(`The browser scope limit (${maxScopes}) is in use by chats active in the last minute; try again shortly`);
+        throw new PhraseError("error.scopeLimit", { max: maxScopes });
       }
       await removeScope(oldest);
       if (closed2) throw new Error("Browser manager is closed");
@@ -4841,7 +5273,7 @@ var createBrowserManager = ({
       notice = {
         directory: entry.directory,
         sessionId: entry.sessionId,
-        message: "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser."
+        key: "notice.chromeStopped"
       };
       await removeScope(entry);
       await selectLatest();
@@ -4858,7 +5290,7 @@ var createBrowserManager = ({
   };
   const requireSelected = () => {
     const entry = selected();
-    if (!entry) throw new Error("No browser scope is available yet");
+    if (!entry) throw new PhraseError("error.noScope");
     return entry;
   };
   const requireInspectable = () => {
@@ -4869,16 +5301,16 @@ var createBrowserManager = ({
   };
   const requireDockAccess = ({ viewer = null, frameSeq = null } = {}) => {
     if (controller !== "none" && !(controller === "user" && viewer !== null && viewer === controllingViewer)) {
-      throw new Error("Dock controls are available only while the shared surface is idle or to the viewer in control");
+      throw new PhraseError("error.dockLocked");
     }
-    if (shownEarlierView(frameSeq)) throw new Error("The browser view changed before the dock command ran");
+    if (shownEarlierView(frameSeq)) throw new PhraseError("error.viewChanged");
   };
   const requireGeneration = (expectedGeneration) => {
     if (expectedGeneration !== viewGeneration) {
-      throw new Error("The browser view changed before the dock command ran");
+      throw new PhraseError("error.viewChanged");
     }
   };
-  const requireNoDialog = (entry, error = new Error("The page is waiting for an answer to its dialog; answer it in the panel first")) => {
+  const requireNoDialog = (entry, error = new PhraseError("error.dialogOpen")) => {
     if (entry.runtime.dialog) throw error;
     return entry;
   };
@@ -4924,14 +5356,14 @@ var createBrowserManager = ({
         }
       });
     },
-    state({ viewer = null } = {}, { problems = false } = {}) {
+    state({ viewer = null } = {}, { problems = false, locale = "en" } = {}) {
       return {
         controller,
         // Whether the viewer asking holds control, so its dock can act.
         viewerInControl: controller === "user" && viewer !== null && viewer === controllingViewer,
         selectedScopeId,
         generation: viewGeneration,
-        notice: notice ? { ...notice } : null,
+        notice: notice ? { directory: notice.directory, sessionId: notice.sessionId, message: t(notice.key, {}, locale) } : null,
         copy: selected()?.runtime.copyRequest ?? null,
         // The visible tab's errors and warnings, only for a dock whose console is open.
         ...problems ? { consoleProblems: selected()?.runtime.consoleProblems?.() ?? [] } : {},
@@ -4962,7 +5394,7 @@ var createBrowserManager = ({
     // an agent action: closing Chrome ends that action instead of waiting for it.
     closeScope(id) {
       const entry = scopes.get(id);
-      if (!entry) return Promise.reject(new Error("This browser is already closed"));
+      if (!entry) return Promise.reject(new PhraseError("error.alreadyClosed"));
       return Promise.all([removeScope(entry), selectLatest()]);
     },
     // A viewer opens the browser of the chat it is looking at, before any agent
@@ -4986,7 +5418,7 @@ var createBrowserManager = ({
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
         const entry = scopes.get(id);
-        if (!entry) throw new Error("The selected browser scope no longer exists");
+        if (!entry) throw new PhraseError("error.scopeGone");
         if (surfaceSize) await entry.runtime.surfaceResize(surfaceSize);
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
@@ -5091,15 +5523,15 @@ var createBrowserManager = ({
       }
       touch(entry);
       const generation = viewGeneration;
-      const current = frameState?.scopeId === entry.id ? frameState : null;
-      if (current?.frame && current.sequence > after) return current.frame;
+      const current2 = frameState?.scopeId === entry.id ? frameState : null;
+      if (current2?.frame && current2.sequence > after) return current2.frame;
       const switchController = new AbortController();
       frameControllers.add(switchController);
       const combinedSignal = signal ? AbortSignal.any([signal, switchController.signal]) : switchController.signal;
       let frame;
       try {
         frame = await entry.runtime.surfaceFrame({
-          after: current?.sourceSequence ?? 0,
+          after: current2?.sourceSequence ?? 0,
           wait: wait2,
           signal: combinedSignal
         });
@@ -5141,7 +5573,7 @@ var createBrowserManager = ({
     typeText(events, expectedGeneration, access = {}) {
       return enqueue(async () => {
         if (controller !== "user" || !access.viewer || access.viewer !== controllingViewer) {
-          throw new Error("Tap the page to take control, then type");
+          throw new PhraseError("error.tapToType");
         }
         requireDockAccess(access);
         requireGeneration(expectedGeneration);
@@ -6040,9 +6472,9 @@ var probeVersion = async (endpoint) => {
   const cdp = await connectCdp(endpoint, { commandTimeoutMs: 5e3 });
   try {
     const version = await cdp.send("Browser.getVersion");
-    const match = `${version.product ?? ""} ${version.userAgent ?? ""}`.match(/(?:Chrome|Chromium)\/(\d+)/i);
-    if (!match) throw new Error("Chrome returned no recognizable major version");
-    const major = Number.parseInt(match[1], 10);
+    const match2 = `${version.product ?? ""} ${version.userAgent ?? ""}`.match(/(?:Chrome|Chromium)\/(\d+)/i);
+    if (!match2) throw new Error("Chrome returned no recognizable major version");
+    const major = Number.parseInt(match2[1], 10);
     if (major < MINIMUM_CHROME_MAJOR_VERSION) {
       throw new Error(`Chrome ${MINIMUM_CHROME_MAJOR_VERSION}+ is required, but Chrome ${major} was found`);
     }
@@ -6310,9 +6742,9 @@ var createContextMenu = ({ navigationState, readSelection, onAction }) => {
   let observing = null;
   let open = null;
   const close = async () => {
-    const current = open;
+    const current2 = open;
     open = null;
-    if (current) await call(current.page, current.contextId, closeContextMenu).catch(() => {
+    if (current2) await call(current2.page, current2.contextId, closeContextMenu).catch(() => {
     });
   };
   return {
@@ -6336,29 +6768,30 @@ var createContextMenu = ({ navigationState, readSelection, onAction }) => {
       await call(page, observing.contextId, observeContextMenu);
     },
     async settle(page, theme) {
-      const current = observing;
+      const current2 = observing;
       observing = null;
-      if (!current || current.page.sessionId !== page.sessionId) return;
-      const result = (await call(page, current.contextId, settleContextMenu)).result?.value;
+      if (!current2 || current2.page.sessionId !== page.sessionId) return;
+      const result = (await call(page, current2.contextId, settleContextMenu)).result?.value;
       if (!result || result.handled) return;
       const { canGoBack, canGoForward } = navigationState();
       const token = crypto2.randomUUID();
-      await call(page, current.contextId, openContextMenu, {
+      await call(page, current2.contextId, openContextMenu, {
         x: result.x,
         y: result.y,
         token,
         binding: MENU_BINDING,
         theme: theme ?? DEFAULT_THEME,
+        // In the language of the viewer that last reported its theme.
         items: [
-          { action: "back", label: "Back", disabled: !canGoBack },
-          { action: "forward", label: "Forward", disabled: !canGoForward },
-          { action: "reload", label: "Reload" },
+          { action: "back", label: t("nav.back", {}, theme?.locale), disabled: !canGoBack },
+          { action: "forward", label: t("nav.forward", {}, theme?.locale), disabled: !canGoForward },
+          { action: "reload", label: t("nav.reload", {}, theme?.locale) },
           { separator: true },
-          { action: "copy", label: "Copy" },
-          { action: "paste", label: "Paste", hint: "Ctrl/Cmd+V", disabled: true }
+          { action: "copy", label: t("menu.copy", {}, theme?.locale) },
+          { action: "paste", label: t("menu.paste", {}, theme?.locale), hint: "Ctrl/Cmd+V", disabled: true }
         ]
       });
-      open = { page, contextId: current.contextId, token, selection: current.selection };
+      open = { page, contextId: current2.contextId, token, selection: current2.selection };
     },
     handleBinding(sessionId, params) {
       if (!open || open.page.sessionId !== sessionId || params.executionContextId !== open.contextId) return;
@@ -6627,14 +7060,14 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
     if (event.method === "Runtime.bindingCalled" && event.params.name === COPY_BINDING && session?.page && event.sessionId === session.page.sessionId) onCopy(String(event.params.payload ?? ""));
   });
   const connect = (client, request) => {
-    const current = session;
-    if (!current || request.url !== `/devtools/${current.token}`) {
+    const current2 = session;
+    if (!current2 || request.url !== `/devtools/${current2.token}`) {
       client.terminate();
       return;
     }
-    current.link?.close();
-    const policy = createDevToolsPolicy({ browserContextId: scopeContextId, targetId: current.targetId });
-    const upstream = new import_websocket.default(pageSocketUrl(endpoint, current.targetId), { maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
+    current2.link?.close();
+    const policy = createDevToolsPolicy({ browserContextId: scopeContextId, targetId: current2.targetId });
+    const upstream = new import_websocket.default(pageSocketUrl(endpoint, current2.targetId), { maxPayload: MAX_MESSAGE_BYTES, perMessageDeflate: false });
     const queued = [];
     const link = {
       close() {
@@ -6642,7 +7075,7 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
         upstream.terminate();
       }
     };
-    current.link = link;
+    current2.link = link;
     const send = (socket, text2) => {
       if (socket.readyState !== import_websocket.default.OPEN) return;
       if (socket.bufferedAmount > MAX_BUFFERED_BYTES) link.close();
@@ -6709,11 +7142,11 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
     return contextStart;
   };
   const close = async () => {
-    const current = session;
+    const current2 = session;
     session = null;
-    if (!current) return;
-    current.link?.close();
-    const frontendTargetId = await current.created?.then((target) => target.targetId, () => null);
+    if (!current2) return;
+    current2.link?.close();
+    const frontendTargetId = await current2.created?.then((target) => target.targetId, () => null);
     if (frontendTargetId && cdp.isOpen) await cdp.send("Target.closeTarget", { targetId: frontendTargetId }).catch(() => {
     });
   };
@@ -6727,31 +7160,31 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
     },
     async open(targetId, { size, colorScheme = null }) {
       await close();
-      const current = { targetId, token: crypto3.randomBytes(32).toString("hex"), created: null, frontendTargetId: null, page: null, link: null };
-      session = current;
+      const current2 = { targetId, token: crypto3.randomBytes(32).toString("hex"), created: null, frontendTargetId: null, page: null, link: null };
+      session = current2;
       const stillOpening = () => {
-        if (session !== current) throw new Error("DevTools closed while opening");
+        if (session !== current2) throw new Error("DevTools closed while opening");
       };
       const port = await ensureRelay();
       stillOpening();
       const browserContextId = await ensureContext(port);
       stillOpening();
-      current.created = cdp.send("Target.createTarget", {
-        url: `devtools://devtools/bundled/inspector.html?ws=127.0.0.1:${port}/devtools/${current.token}`,
+      current2.created = cdp.send("Target.createTarget", {
+        url: `devtools://devtools/bundled/inspector.html?ws=127.0.0.1:${port}/devtools/${current2.token}`,
         browserContextId,
         // A window of its own keeps the inspected tab painting for DevTools' screencast.
         newWindow: true,
         background: true
       }).then((target) => {
         if (typeof target.targetId !== "string") throw new Error("Chrome returned no DevTools target id");
-        current.frontendTargetId = target.targetId;
+        current2.frontendTargetId = target.targetId;
         return target;
       });
-      creation = current.created.catch(() => {
+      creation = current2.created.catch(() => {
       });
-      await current.created;
+      await current2.created;
       stillOpening();
-      const sessionId = await cdp.attach(current.frontendTargetId);
+      const sessionId = await cdp.attach(current2.frontendTargetId);
       stillOpening();
       await cdp.sendSession(sessionId, "Runtime.addBinding", { name: COPY_BINDING });
       await cdp.sendSession(sessionId, "Page.addScriptToEvaluateOnNewDocument", { source: FRONTEND_SCRIPT });
@@ -6761,8 +7194,8 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
         await cdp.sendSession(sessionId, "Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: colorScheme }] });
       }
       stillOpening();
-      current.page = { cdp, sessionId, targetId: current.frontendTargetId, devtools: true };
-      return current.page;
+      current2.page = { cdp, sessionId, targetId: current2.frontendTargetId, devtools: true };
+      return current2.page;
     },
     close,
     resize(size) {
@@ -7005,7 +7438,7 @@ var createPolicyProxy = (policy = {}) => {
   let listening = false;
   let closed2 = false;
   let closePromise = null;
-  const track = (collection, socket) => {
+  const track2 = (collection, socket) => {
     collection.add(socket);
     socket.once("close", () => collection.delete(socket));
     return socket;
@@ -7047,7 +7480,7 @@ var createPolicyProxy = (policy = {}) => {
         response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
         upstreamResponse.pipe(response);
       });
-      upstream.on("socket", (socket) => track(upstreamSockets, socket));
+      upstream.on("socket", (socket) => track2(upstreamSockets, socket));
       upstream.on("error", () => {
         if (!response.headersSent) response.writeHead(502, { connection: "close" });
         response.end();
@@ -7056,7 +7489,7 @@ var createPolicyProxy = (policy = {}) => {
     })().catch(() => denyHttp(response, "Proxy classification failed"));
   });
   server.on("connection", (socket) => {
-    track(downstreamSockets, socket);
+    track2(downstreamSockets, socket);
     socket.on("error", () => socket.destroy());
   });
   server.on("connect", (request, client, head) => {
@@ -7072,7 +7505,7 @@ var createPolicyProxy = (policy = {}) => {
       if (downstreamClosed) return;
       if (closed2) return client.destroy();
       if (!decision.allowed) return denySocket(client, decision.reason);
-      upstream = track(upstreamSockets, net.connect({
+      upstream = track2(upstreamSockets, net.connect({
         host: decision.address,
         family: decision.family,
         port: decision.port
@@ -7100,7 +7533,7 @@ var createPolicyProxy = (policy = {}) => {
       if (closed2) return client.destroy();
       if (!decision.allowed) return denySocket(client, decision.reason);
       if (decision.url.protocol !== "ws:") return denySocket(client, "Plain upgrades must use WebSocket");
-      upstream = track(upstreamSockets, net.connect({
+      upstream = track2(upstreamSockets, net.connect({
         host: decision.address,
         family: decision.family,
         port: decision.port
@@ -7539,14 +7972,14 @@ var createSurface = (runtime) => {
     const retryUntil = Date.now() + 2e3;
     for (; ; ) {
       const expected = target;
-      const current = await runtime.surfacePage();
+      const current2 = await runtime.surfacePage();
       if (closed2) throw new Error("Surface is closed");
-      if (page?.sessionId === current.sessionId && unsubscribe) return current;
+      if (page?.sessionId === current2.sessionId && unsubscribe) return current2;
       detach();
-      page = current;
-      unsubscribe = current.cdp.onEvent((event) => {
-        if (event.sessionId !== current.sessionId || event.method !== "Page.screencastFrame") return;
-        void current.cdp.sendSession(current.sessionId, "Page.screencastFrameAck", {
+      page = current2;
+      unsubscribe = current2.cdp.onEvent((event) => {
+        if (event.sessionId !== current2.sessionId || event.method !== "Page.screencastFrame") return;
+        void current2.cdp.sendSession(current2.sessionId, "Page.screencastFrameAck", {
           sessionId: event.params.sessionId
         }).catch(() => {
         });
@@ -7563,10 +7996,10 @@ var createSurface = (runtime) => {
         });
       });
       try {
-        await current.cdp.sendSession(current.sessionId, "Page.startScreencast", {
+        await current2.cdp.sendSession(current2.sessionId, "Page.startScreencast", {
           format: "jpeg",
           // DevTools is small text; 72 blurs it.
-          quality: current.devtools ? 90 : 72,
+          quality: current2.devtools ? 90 : 72,
           everyNthFrame: 1
         });
       } catch (error) {
@@ -7579,7 +8012,7 @@ var createSurface = (runtime) => {
         detach();
         throw new Error("Surface is closed");
       }
-      if (expected === target) return current;
+      if (expected === target) return current2;
       detach();
     }
   };
@@ -7617,8 +8050,8 @@ var createSurface = (runtime) => {
       });
     },
     async input(events, theme = null) {
-      const current = await start();
-      const menu = current.devtools ? null : runtime.contextMenu;
+      const current2 = await start();
+      const menu = current2.devtools ? null : runtime.contextMenu;
       for (const event of events) {
         if (event.type === "key" && event.key === "Escape" && event.action === "up" && swallowEscapeUp) {
           swallowEscapeUp = false;
@@ -7634,10 +8067,10 @@ var createSurface = (runtime) => {
           }
         }
         if (runtime.dialog) return;
-        if (secondary && event.action === "down") await menu.observe(current).catch(() => {
+        if (secondary && event.action === "down") await menu.observe(current2).catch(() => {
         });
-        await untilDialog(runtime, dispatchInput(current, event, runtime.scale, clickCount(event)));
-        if (secondary && event.action === "up") await menu.settle(current, theme).catch(() => {
+        await untilDialog(runtime, dispatchInput(current2, event, runtime.scale, clickCount(event)));
+        if (secondary && event.action === "up") await menu.settle(current2, theme).catch(() => {
         });
       }
     },
@@ -7649,8 +8082,8 @@ var createSurface = (runtime) => {
       return runtime.setPanelSize(size);
     },
     async clipboard() {
-      const current = await start();
-      const response = await current.cdp.sendSession(current.sessionId, "Runtime.evaluate", {
+      const current2 = await start();
+      const response = await current2.cdp.sendSession(current2.sessionId, "Runtime.evaluate", {
         expression: clipboardExpression,
         returnByValue: true
       });
@@ -7745,7 +8178,7 @@ var createBrowserRuntime = ({
   const devtoolsSize = () => ({ ...viewportConfig.panel ?? presetViewport("desktop"), deviceScaleFactor: scale });
   const markDead = () => {
     if (closed2 || dead) return;
-    dead = new Error("Chrome for this chat stopped unexpectedly; retry the action to start a new browser");
+    dead = new PhraseError("error.chromeStopped");
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
   };
@@ -7783,12 +8216,12 @@ var createBrowserRuntime = ({
       return activeTab()?.dialog ?? null;
     },
     get tabs() {
-      return Array.from(tabs.values(), (current) => ({
-        id: current.targetId,
-        url: current.url,
-        title: current.title,
-        isLoading: current.isLoading,
-        active: current.targetId === activeTargetId
+      return Array.from(tabs.values(), (current2) => ({
+        id: current2.targetId,
+        url: current2.url,
+        title: current2.title,
+        isLoading: current2.isLoading,
+        active: current2.targetId === activeTargetId
       }));
     },
     get nativeSelectCompatibility() {
@@ -7820,74 +8253,74 @@ var createBrowserRuntime = ({
       return (tabs.get(targetId)?.problems ?? []).map((problem) => ({ ...problem }));
     },
     clearConsoleProblems(targetId = activeTargetId) {
-      const current = tabs.get(targetId);
-      if (current) current.problems.length = 0;
+      const current2 = tabs.get(targetId);
+      if (current2) current2.problems.length = 0;
     }
   };
-  const addProblem = (current, problem) => {
+  const addProblem = (current2, problem) => {
     if (!problem.message) return;
-    current.problems.push(problem);
-    if (current.problems.length > 50) current.problems.shift();
+    current2.problems.push(problem);
+    if (current2.problems.length > 50) current2.problems.shift();
   };
-  const pageOf = (current) => ({ cdp, contextId, targetId: current.targetId, sessionId: current.sessionId });
+  const pageOf = (current2) => ({ cdp, contextId, targetId: current2.targetId, sessionId: current2.sessionId });
   const notifyTabs = () => {
     for (const listener of tabListeners) listener();
   };
-  const refreshNavigation = (current) => {
-    if (current.navigationRefresh) {
-      current.navigationStale = true;
-      return current.navigationRefresh;
+  const refreshNavigation = (current2) => {
+    if (current2.navigationRefresh) {
+      current2.navigationStale = true;
+      return current2.navigationRefresh;
     }
-    current.navigationRefresh = (async () => {
+    current2.navigationRefresh = (async () => {
       do {
-        current.navigationStale = false;
+        current2.navigationStale = false;
         try {
-          const history = await cdp.sendSession(current.sessionId, "Page.getNavigationHistory");
+          const history = await cdp.sendSession(current2.sessionId, "Page.getNavigationHistory");
           const entries = Array.isArray(history.entries) ? history.entries : [];
           const index = Number.isInteger(history.currentIndex) ? history.currentIndex : -1;
-          current.canGoBack = index > 0;
-          current.canGoForward = index >= 0 && index < entries.length - 1;
-          if (typeof entries[index]?.title === "string") current.title = entries[index].title;
-          if (typeof entries[index]?.url === "string" && entries[index].url) current.url = entries[index].url;
+          current2.canGoBack = index > 0;
+          current2.canGoForward = index >= 0 && index < entries.length - 1;
+          if (typeof entries[index]?.title === "string") current2.title = entries[index].title;
+          if (typeof entries[index]?.url === "string" && entries[index].url) current2.url = entries[index].url;
         } catch {
         }
-      } while (current.navigationStale && !closed2 && tabs.get(current.targetId) === current);
+      } while (current2.navigationStale && !closed2 && tabs.get(current2.targetId) === current2);
     })().finally(() => {
-      current.navigationRefresh = null;
+      current2.navigationRefresh = null;
     });
-    return current.navigationRefresh;
+    return current2.navigationRefresh;
   };
-  const scheduleNavigationRefresh = (current) => {
-    if (current.navigationTimer) return;
-    current.navigationTimer = setTimeout(() => {
-      current.navigationTimer = null;
-      if (tabs.get(current.targetId) === current) void refreshNavigation(current);
+  const scheduleNavigationRefresh = (current2) => {
+    if (current2.navigationTimer) return;
+    current2.navigationTimer = setTimeout(() => {
+      current2.navigationTimer = null;
+      if (tabs.get(current2.targetId) === current2) void refreshNavigation(current2);
     }, 500);
-    current.navigationTimer.unref?.();
+    current2.navigationTimer.unref?.();
   };
-  const activate = async (current) => {
-    if (activeTargetId === current.targetId || tabs.get(current.targetId) !== current) return;
+  const activate = async (current2) => {
+    if (activeTargetId === current2.targetId || tabs.get(current2.targetId) !== current2) return;
     const previous = activeTab();
     if (previous) inspector.endTab(previous.sessionId);
     if (devtools?.targetId) void devtools.close();
-    activeTargetId = current.targetId;
+    activeTargetId = current2.targetId;
     activations += 1;
-    current.lastActive = activations;
+    current2.lastActive = activations;
     void contextMenu.close();
     surface.retarget();
     notifyTabs();
-    await cdp.sendSession(current.sessionId, "Page.bringToFront").catch(() => {
+    await cdp.sendSession(current2.sessionId, "Page.bringToFront").catch(() => {
     });
   };
   const removeTab = (targetId) => {
-    const current = tabs.get(targetId);
-    if (!current) return;
+    const current2 = tabs.get(targetId);
+    if (!current2) return;
     tabs.delete(targetId);
     agentTargets.delete(targetId);
-    sessions.delete(current.sessionId);
-    clearTimeout(current.navigationTimer);
-    contextMenu.forget(current.sessionId);
-    inspector.endTab(current.sessionId);
+    sessions.delete(current2.sessionId);
+    clearTimeout(current2.navigationTimer);
+    contextMenu.forget(current2.sessionId);
+    inspector.endTab(current2.sessionId);
     if (devtools?.targetId === targetId) void devtools.close();
     if (activeTargetId !== targetId) {
       notifyTabs();
@@ -7895,7 +8328,7 @@ var createBrowserRuntime = ({
     }
     activeTargetId = null;
     surface.retarget();
-    const fallback = tabs.get(current.openerId) ?? [...tabs.values()].reduce((best, candidate) => !best || candidate.lastActive > best.lastActive ? candidate : best, null);
+    const fallback = tabs.get(current2.openerId) ?? [...tabs.values()].reduce((best, candidate) => !best || candidate.lastActive > best.lastActive ? candidate : best, null);
     if (fallback) void activate(fallback);
     else notifyTabs();
   };
@@ -7907,13 +8340,13 @@ var createBrowserRuntime = ({
     const attached = (async () => {
       const sessionId = await cdp.attach(targetId);
       if (closed2) throw new Error("Browser runtime is closed");
-      const current = createTab(targetId, sessionId, openerId);
-      current.compatibility = createNativeSelectCompatibility({
-        ensurePage: async () => pageOf(current),
-        reportError: (message) => addProblem(current, { level: "error", message, source: "browser" })
+      const current2 = createTab(targetId, sessionId, openerId);
+      current2.compatibility = createNativeSelectCompatibility({
+        ensurePage: async () => pageOf(current2),
+        reportError: (message) => addProblem(current2, { level: "error", message, source: "browser" })
       });
-      tabs.set(targetId, current);
-      sessions.set(sessionId, current);
+      tabs.set(targetId, current2);
+      sessions.set(sessionId, current2);
       await Promise.all([
         cdp.sendSession(sessionId, "Page.enable"),
         cdp.sendSession(sessionId, "Runtime.enable"),
@@ -7921,10 +8354,10 @@ var createBrowserRuntime = ({
         cdp.sendSession(sessionId, "Runtime.addBinding", { name: MENU_BINDING, executionContextName: MENU_WORLD })
       ]);
       await applyViewport(cdp, sessionId, runtime.viewport);
-      if (nativeSelectEnabled) await current.compatibility.setEnabled(true).catch(() => {
+      if (nativeSelectEnabled) await current2.compatibility.setEnabled(true).catch(() => {
       });
-      await refreshNavigation(current);
-      return current;
+      await refreshNavigation(current2);
+      return current2;
     })().finally(() => attaching.delete(targetId));
     attaching.set(targetId, attached);
     return attached;
@@ -7933,16 +8366,16 @@ var createBrowserRuntime = ({
     const info = event.params.targetInfo;
     if (event.method === "Target.targetCreated") devtools?.targetCreated(info);
     if (event.method === "Target.targetCreated" && isScopePage(info, contextId)) {
-      void attachTab(info.targetId, info.openerId ?? null).then(async (current) => {
+      void attachTab(info.targetId, info.openerId ?? null).then(async (current2) => {
         await targetCreation;
-        return backgroundTargets.delete(current.targetId) ? current : activate(current);
+        return backgroundTargets.delete(current2.targetId) ? current2 : activate(current2);
       }).catch(() => {
       });
     } else if (event.method === "Target.targetInfoChanged" && info) {
-      const current = tabs.get(info.targetId);
-      if (!current) return;
-      if (typeof info.url === "string") current.url = info.url;
-      if (typeof info.title === "string") current.title = info.title;
+      const current2 = tabs.get(info.targetId);
+      if (!current2) return;
+      if (typeof info.url === "string") current2.url = info.url;
+      if (typeof info.title === "string") current2.title = info.title;
     } else if (event.method === "Target.targetDestroyed") {
       if (devtools?.targetDestroyed(event.params.targetId)) {
         surface.retarget();
@@ -7950,28 +8383,28 @@ var createBrowserRuntime = ({
       }
       removeTab(event.params.targetId);
     } else if (event.method === "Target.detachedFromTarget") {
-      const current = sessions.get(event.params.sessionId);
-      if (current) removeTab(current.targetId);
+      const current2 = sessions.get(event.params.sessionId);
+      if (current2) removeTab(current2.targetId);
     }
   };
   let actionDialogs = null;
-  const answerDialog = (current, accept, promptText) => {
-    current.dialog = null;
-    return cdp.sendSession(current.sessionId, "Page.handleJavaScriptDialog", { accept, ...promptText === void 0 ? {} : { promptText } });
+  const answerDialog = (current2, accept, promptText) => {
+    current2.dialog = null;
+    return cdp.sendSession(current2.sessionId, "Page.handleJavaScriptDialog", { accept, ...promptText === void 0 ? {} : { promptText } });
   };
-  const answerForAgent = (current) => {
-    const { type, message } = current.dialog;
+  const answerForAgent = (current2) => {
+    const { type, message } = current2.dialog;
     const accept = type === "alert" || type === "beforeunload";
     actionDialogs?.push({ type, message, answer: accept ? "accepted" : "dismissed" });
-    void answerDialog(current, accept).catch(() => {
+    void answerDialog(current2, accept).catch(() => {
     });
   };
   const dialogListeners = /* @__PURE__ */ new Set();
-  const openDialog = (current, { type, message, defaultPrompt }) => {
-    current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
-    if (type === "beforeunload") void answerDialog(current, true).catch(() => {
+  const openDialog = (current2, { type, message, defaultPrompt }) => {
+    current2.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
+    if (type === "beforeunload") void answerDialog(current2, true).catch(() => {
     });
-    else if (runtime.agentActive) answerForAgent(current);
+    else if (runtime.agentActive) answerForAgent(current2);
     else for (const listener of dialogListeners) listener();
   };
   runtime.onDialog = (listener) => {
@@ -7983,53 +8416,53 @@ var createBrowserRuntime = ({
       handleTargetEvent(event);
       return;
     }
-    const current = sessions.get(event.sessionId);
-    if (!current) return;
-    inspector.event(current.sessionId, event.method, event.params);
+    const current2 = sessions.get(event.sessionId);
+    if (!current2) return;
+    inspector.event(current2.sessionId, event.method, event.params);
     if (event.method === "Page.frameNavigated" && event.params.frame?.id) {
       if (!event.params.frame.parentId) {
-        current.mainFrameId = event.params.frame.id;
-        current.problems.length = 0;
-        contextMenu.forget(current.sessionId);
-        current.url = event.params.frame.url;
-        void refreshNavigation(current);
+        current2.mainFrameId = event.params.frame.id;
+        current2.problems.length = 0;
+        contextMenu.forget(current2.sessionId);
+        current2.url = event.params.frame.url;
+        void refreshNavigation(current2);
       }
-      current.compatibility.frameNavigated(event.params.frame.id);
+      current2.compatibility.frameNavigated(event.params.frame.id);
     }
     if (event.method === "Page.frameDetached" && event.params.frameId) {
-      current.compatibility.frameDetached(event.params.frameId);
+      current2.compatibility.frameDetached(event.params.frameId);
     }
-    if (event.method === "Page.navigatedWithinDocument" && event.params.frameId === current.mainFrameId) {
-      current.url = event.params.url;
-      void refreshNavigation(current);
+    if (event.method === "Page.navigatedWithinDocument" && event.params.frameId === current2.mainFrameId) {
+      current2.url = event.params.url;
+      void refreshNavigation(current2);
     }
-    if (event.method === "Page.frameStartedLoading" && event.params.frameId === current.mainFrameId) {
-      current.isLoading = true;
+    if (event.method === "Page.frameStartedLoading" && event.params.frameId === current2.mainFrameId) {
+      current2.isLoading = true;
     }
-    if (event.method === "Page.frameStoppedLoading" && event.params.frameId === current.mainFrameId) {
-      current.isLoading = false;
-      void refreshNavigation(current);
+    if (event.method === "Page.frameStoppedLoading" && event.params.frameId === current2.mainFrameId) {
+      current2.isLoading = false;
+      void refreshNavigation(current2);
     }
-    if (event.method === "Page.screencastFrame") scheduleNavigationRefresh(current);
-    if (event.method === "Page.javascriptDialogOpening") openDialog(current, event.params);
+    if (event.method === "Page.screencastFrame") scheduleNavigationRefresh(current2);
+    if (event.method === "Page.javascriptDialogOpening") openDialog(current2, event.params);
     if (event.method === "Page.javascriptDialogClosed") {
-      current.dialog = null;
-      if (current.viewportStale) void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {
+      current2.dialog = null;
+      if (current2.viewportStale) void applyViewport(cdp, current2.sessionId, effectiveViewport()).catch(() => {
       });
-      current.viewportStale = false;
+      current2.viewportStale = false;
     }
     if (event.method === "Runtime.bindingCalled" && event.params.name === MENU_BINDING) {
-      contextMenu.handleBinding(current.sessionId, event.params);
+      contextMenu.handleBinding(current2.sessionId, event.params);
     }
     if (event.method === "Runtime.consoleAPICalled") {
       if (event.params.type !== "warning" && event.params.type !== "error") return;
       const message = event.params.args?.map((arg) => arg.value ?? arg.description).filter(Boolean).join(" ");
-      addProblem(current, { level: event.params.type, message: boundedText(message), source: "console" });
+      addProblem(current2, { level: event.params.type, message: boundedText(message), source: "console" });
     }
     if (event.method === "Log.entryAdded") {
       const entry = event.params.entry;
       if (entry?.level !== "warning" && entry?.level !== "error") return;
-      addProblem(current, { level: entry.level, message: boundedText(entry.text), source: boundedText(entry.source || "log", 120) });
+      addProblem(current2, { level: entry.level, message: boundedText(entry.text), source: boundedText(entry.source || "log", 120) });
     }
   };
   const start = async () => {
@@ -8087,15 +8520,15 @@ var createBrowserRuntime = ({
     });
     targetCreation = creation.catch(() => {
     });
-    const current = await attachTab((await creation).targetId);
+    const current2 = await attachTab((await creation).targetId);
     if (closed2) throw new Error("Browser runtime is closed");
-    if (!background) await activate(current);
-    return current;
+    if (!background) await activate(current2);
+    return current2;
   };
   runtime.ensurePage = async () => {
     if (dead) throw dead;
-    const current = activeTab();
-    if (current) return pageOf(current);
+    const current2 = activeTab();
+    if (current2) return pageOf(current2);
     if (!pagePromise) pagePromise = openTab().finally(() => {
       pagePromise = null;
     });
@@ -8108,13 +8541,13 @@ var createBrowserRuntime = ({
       await runtime.ensurePage();
       return activeTab();
     }
-    const current = tabs.get(tabId);
-    if (!current) throw new Error(`This chat's browser has no tab ${JSON.stringify(String(tabId))}. Use an id from browser.snapshot's tabs.`);
-    return current;
+    const current2 = tabs.get(tabId);
+    if (!current2) throw new Error(`This chat's browser has no tab ${JSON.stringify(String(tabId))}. Use an id from browser.snapshot's tabs.`);
+    return current2;
   };
-  const useTab = (current) => {
-    lastUsedTargetId = current.targetId;
-    return pageOf(current);
+  const useTab = (current2) => {
+    lastUsedTargetId = current2.targetId;
+    return pageOf(current2);
   };
   runtime.agentPage = async (tabId) => useTab(await agentTab(tabId));
   runtime.surfacePage = async () => {
@@ -8122,10 +8555,10 @@ var createBrowserRuntime = ({
     return devtools?.targetId === page.targetId ? devtools.page : page;
   };
   runtime.agentOpenPage = async (tabId) => {
-    const current = await agentTab(tabId);
-    if (tabId !== void 0) return useTab(current);
-    const untouched = current.url === "about:blank" && !current.canGoBack && !current.canGoForward;
-    const opened = untouched ? current : await openTab({ background: true });
+    const current2 = await agentTab(tabId);
+    if (tabId !== void 0) return useTab(current2);
+    const untouched = current2.url === "about:blank" && !current2.canGoBack && !current2.canGoForward;
+    const opened = untouched ? current2 : await openTab({ background: true });
     agentTargets.delete(opened.targetId);
     agentTargets.add(opened.targetId);
     return useTab(opened);
@@ -8144,17 +8577,17 @@ var createBrowserRuntime = ({
     const active = activeTab();
     await active.compatibility.setEnabled(enabled);
     nativeSelectEnabled = enabled;
-    await Promise.allSettled([...tabs.values()].filter((current) => current !== active).map((current) => current.compatibility.setEnabled(enabled)));
+    await Promise.allSettled([...tabs.values()].filter((current2) => current2 !== active).map((current2) => current2.compatibility.setEnabled(enabled)));
   };
   const applyViewportToTabs = async () => {
     const page = await runtime.ensurePage();
     const viewport = effectiveViewport();
-    const ready = [...tabs.values()].filter((current) => {
-      current.viewportStale = current.dialog !== null;
-      return !current.viewportStale;
+    const ready = [...tabs.values()].filter((current2) => {
+      current2.viewportStale = current2.dialog !== null;
+      return !current2.viewportStale;
     });
-    if (ready.some((current) => current.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
-    await Promise.allSettled(ready.filter((current) => current.sessionId !== page.sessionId).map((current) => applyViewport(cdp, current.sessionId, viewport)));
+    if (ready.some((current2) => current2.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
+    await Promise.allSettled(ready.filter((current2) => current2.sessionId !== page.sessionId).map((current2) => applyViewport(cdp, current2.sessionId, viewport)));
   };
   const applyScale = async () => {
     if (requestedScale === scale || primaryScreen === false || !cdp) return;
@@ -8176,13 +8609,13 @@ var createBrowserRuntime = ({
     }
     scale = next;
     const viewport = effectiveViewport();
-    await Promise.allSettled([...tabs.values()].map(async (current) => {
-      if (current.dialog) {
-        current.viewportStale = true;
+    await Promise.allSettled([...tabs.values()].map(async (current2) => {
+      if (current2.dialog) {
+        current2.viewportStale = true;
         return;
       }
-      if (viewport.mobile) await cdp.sendSession(current.sessionId, "Emulation.clearDeviceMetricsOverride");
-      await applyViewport(cdp, current.sessionId, viewport);
+      if (viewport.mobile) await cdp.sendSession(current2.sessionId, "Emulation.clearDeviceMetricsOverride");
+      await applyViewport(cdp, current2.sessionId, viewport);
     }));
     await devtools?.resize(devtoolsSize());
   };
@@ -8233,7 +8666,7 @@ var createBrowserRuntime = ({
     }
     if (name === "tab-select" || name === "tab-close") {
       const selected = tabs.get(parameters.tabId);
-      if (!selected) throw new Error("That tab is no longer open");
+      if (!selected) throw new PhraseError("error.tabGone");
       if (name === "tab-select") {
         await activate(selected);
         return;
@@ -8243,31 +8676,31 @@ var createBrowserRuntime = ({
       return;
     }
     const page = await runtime.ensurePage();
-    const current = activeTab();
+    const current2 = activeTab();
     const send = (method, params) => page.cdp.sendSession(page.sessionId, method, params);
     if (name === "navigate") {
       const url = new URL(parameters.url);
-      if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Open an absolute http(s) URL");
+      if (url.protocol !== "http:" && url.protocol !== "https:") throw new PhraseError("error.absoluteUrl");
       runtime.clearConsoleProblems();
       const result = await send("Page.navigate", { url: url.href });
-      if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
+      if (result.errorText) throw new PhraseError("error.navigationFailed", { reason: result.errorText });
     } else if (name === "back" || name === "forward") {
       const history = await send("Page.getNavigationHistory");
       const entry = history.entries?.[history.currentIndex + (name === "back" ? -1 : 1)];
-      if (!entry) throw new Error(name === "back" ? "There is nothing to go back to" : "There is nothing to go forward to");
+      if (!entry) throw new PhraseError(name === "back" ? "error.nothingBack" : "error.nothingForward");
       await send("Page.navigateToHistoryEntry", { entryId: entry.id });
     } else if (name === "reload") {
       runtime.clearConsoleProblems();
       await send("Page.reload");
     } else if (name === "stop") {
       await send("Page.stopLoading").catch(async () => {
-        const world = await send("Page.createIsolatedWorld", { frameId: current.mainFrameId, worldName: "openchamber-stop" });
+        const world = await send("Page.createIsolatedWorld", { frameId: current2.mainFrameId, worldName: "openchamber-stop" });
         await send("Runtime.evaluate", { contextId: world.executionContextId, expression: "window.stop()" });
       });
     } else {
       throw new Error(`Unsupported browser command: ${name}`);
     }
-    await refreshNavigation(current);
+    await refreshNavigation(current2);
   };
   const execute = createBrowserActions(runtime);
   const surface = createSurface(runtime);
@@ -8310,7 +8743,7 @@ var createBrowserRuntime = ({
       runtime.agentActive = true;
       const dialogs = [];
       actionDialogs = dialogs;
-      for (const current of tabs.values()) if (current.dialog) answerForAgent(current);
+      for (const current2 of tabs.values()) if (current2.dialog) answerForAgent(current2);
       try {
         const data = await execute(action, parameters, signal);
         await (tabs.get(data?.tabId ?? parameters?.tabId ?? lastUsedTargetId) ?? activeTab())?.compatibility.whenIdle();
@@ -8324,9 +8757,9 @@ var createBrowserRuntime = ({
     return operation;
   };
   runtime.answerDialog = async (accept, promptText) => {
-    const current = activeTab();
-    if (!current?.dialog) throw new Error("The page has no dialog open");
-    await answerDialog(current, accept, current.dialog.type === "prompt" && accept ? promptText ?? "" : void 0);
+    const current2 = activeTab();
+    if (!current2?.dialog) throw new PhraseError("error.noDialog");
+    await answerDialog(current2, accept, current2.dialog.type === "prompt" && accept ? promptText ?? "" : void 0);
   };
   runtime.surfaceFrame = (request) => surface.frame(request);
   runtime.surfaceInput = (events, theme) => surface.input(events, theme);
@@ -8362,7 +8795,7 @@ var createBrowserRuntime = ({
     await actionQueue.catch(() => {
     });
     eventCleanup?.();
-    for (const current of tabs.values()) clearTimeout(current.navigationTimer);
+    for (const current2 of tabs.values()) clearTimeout(current2.navigationTimer);
     await proxy.close();
     contextId = null;
     tabs.clear();
@@ -8518,8 +8951,8 @@ var createDevServerScanner = ({
       if (entries === null) return null;
       for (const entry of entries) {
         const target = await files.readlink(`/proc/${pid}/fd/${entry}`).catch(() => "");
-        const match = /^socket:\[(\d+)\]$/.exec(target);
-        if (match) inodes.add(match[1]);
+        const match2 = /^socket:\[(\d+)\]$/.exec(target);
+        if (match2) inodes.add(match2[1]);
       }
     }
     return inodes;
@@ -8589,7 +9022,7 @@ var LABEL_MAX = 60;
 var TEXT_MAX = 200;
 var clip = (text2, max) => text2.length > max ? `${text2.slice(0, max - 1)}\u2026` : text2;
 var scopeKey = (id) => crypto6.createHash("sha256").update(id).digest("hex").slice(0, 16);
-var formatBytes = (bytes) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+var formatBytes = (bytes, locale) => bytes >= 1024 ** 3 ? `${formatNumber(bytes / 1024 ** 3, { minimumFractionDigits: 1, maximumFractionDigits: 1, locale })} GB` : `${formatNumber(Math.max(1, Math.round(bytes / 1024 ** 2)), { locale })} MB`;
 var pageHost = (url) => {
   try {
     return new URL(url).host;
@@ -8615,12 +9048,12 @@ var subtree = (processes, root) => {
   return [...seen];
 };
 var treeBytes = (processes, roots) => new Map(roots.filter((root) => processes.has(root)).map((root) => [root, subtree(processes, root).reduce((sum, pid) => sum + processes.get(pid).bytes, 0)]));
-var UNITS = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
+var UNITS2 = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
 var parseTop = (output) => {
   const processes = /* @__PURE__ */ new Map();
   for (const line of String(output ?? "").split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s*$/.exec(line);
-    if (match) processes.set(Number(match[1]), { parent: Number(match[2]), bytes: Math.round(Number(match[3]) * UNITS[match[4]]) });
+    const match2 = /^\s*(\d+)\s+(\d+)\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s*$/.exec(line);
+    if (match2) processes.set(Number(match2[1]), { parent: Number(match2[2]), bytes: Math.round(Number(match2[3]) * UNITS2[match2[4]]) });
   }
   return processes;
 };
@@ -8648,7 +9081,7 @@ var createMemoryReader = ({ platform = process.platform, spawn: spawn2 = spawnPr
   }
   return treeBytes(processes, roots);
 };
-var statusView = (state, { directory = null, memory = null, history = [] } = {}) => {
+var statusView = (state, { directory = null, memory = null, history = [], locale = "en" } = {}) => {
   const rows = [];
   const scopes = state.scopes;
   const bytesOf = (scope) => memory?.get(scope.chromePid);
@@ -8659,39 +9092,39 @@ var statusView = (state, { directory = null, memory = null, history = [] } = {})
       id: "chrome",
       label: "Chrome",
       content: { kind: "chart", values: history, unit: "bytes", step: STEP_SECONDS },
-      value: formatBytes(total),
-      tooltip: `Memory of the server's Chrome for ${scopes.length === 1 ? "one browser" : `${scopes.length} browsers`}, across all projects`
+      value: formatBytes(total, locale),
+      tooltip: t("section.memory", { n: scopes.length }, locale)
     });
   }
   const own = directory ? scopes.filter((scope) => scope.directory === directory) : scopes;
   for (const scope of own) {
     const key = scopeKey(scope.id);
     const inControl = state.controller === "user" && scope.selected;
-    const activity = scope.agentActive ? "Agent working" : inControl ? "You have control" : "Idle";
+    const activity = t(scope.agentActive ? "section.agentWorking" : inControl ? "section.youControl" : "section.idle", {}, locale);
     const { errors = 0, warnings = 0 } = scope.problems ?? {};
     const tabs = scope.tabs?.length ?? 0;
     const bytes = scopes.length > 1 ? bytesOf(scope) : void 0;
     rows.push({
       kind: "line",
       id: `browser-${key}`,
-      label: clip(scope.title || pageHost(scope.url) || "New tab", LABEL_MAX),
+      label: clip(scope.title || pageHost(scope.url) || t("dock.newTab", {}, locale), LABEL_MAX),
       dot: scope.agentActive ? "warning" : inControl ? "accent" : "success",
-      value: bytes === void 0 ? void 0 : formatBytes(bytes),
+      value: bytes === void 0 ? void 0 : formatBytes(bytes, locale),
       valueTone: bytes === void 0 ? void 0 : "muted",
-      badge: errors > 0 ? { label: `\u2715 ${errors}`, tone: "error" } : warnings > 0 ? { label: `\u26A0 ${warnings}`, tone: "warning" } : void 0,
+      badge: errors > 0 ? { label: `\u2715 ${formatNumber(errors, { locale })}`, tone: "error" } : warnings > 0 ? { label: `\u26A0 ${formatNumber(warnings, { locale })}`, tone: "warning" } : void 0,
       tooltip: clip([
         activity,
         scope.url === "about:blank" ? null : scope.url,
-        `${tabs} ${tabs === 1 ? "tab" : "tabs"}`,
-        `chat ${scope.sessionId}`
+        t("section.tabs", { n: tabs }, locale),
+        t("section.chat", { id: scope.sessionId }, locale)
       ].filter(Boolean).join(" \xB7 "), TEXT_MAX),
       actions: [{
         kind: "button",
         id: `close-${key}`,
-        label: "Close",
+        label: t("section.close", {}, locale),
         variant: "outline",
         // The host shows this in the button itself.
-        confirm: "Close it?"
+        confirm: t("section.closeConfirm", {}, locale)
       }]
     });
   }
@@ -8700,7 +9133,7 @@ var statusView = (state, { directory = null, memory = null, history = [] } = {})
       kind: "note",
       id: "none",
       tone: "muted",
-      text: `No browser ${directory ? "in this project" : "yet"}. The agent opens one with openchamber_web.`
+      text: t(directory ? "section.noneInProject" : "section.noneYet", {}, locale)
     });
   }
   return { rows };
@@ -8734,13 +9167,13 @@ var createStatusSection = ({ runtime, readMemory = createMemoryReader(), now = D
     return sampling;
   };
   return {
-    async view(directory) {
+    async view(directory, locale) {
       await sample(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger));
-      return statusView(runtime.state(), { directory, memory, history });
+      return statusView(runtime.state(), { directory, memory, history, locale });
     },
     async act(id) {
       const scope = runtime.state().scopes.find((candidate) => id === `close-${scopeKey(candidate.id)}`);
-      if (!scope) throw new Error("This browser is already closed");
+      if (!scope) throw new PhraseError("error.alreadyClosed");
       await runtime.closeScope(scope.id);
     }
   };
@@ -8791,11 +9224,12 @@ var queryInteger = (url, name, fallback, maximum) => {
   const value = Number(raw);
   return Number.isSafeInteger(value) && value <= maximum ? value : null;
 };
-var errorMessage = (error) => {
-  if (error instanceof DOMException && error.name === "AbortError") return "Browser action was cancelled";
-  if (error instanceof DOMException && error.name === "TimeoutError") return "The page did not respond in time";
+var errorMessage = (error, locale = "en") => {
+  if (error instanceof PhraseError) return error.say(locale);
+  if (error instanceof DOMException && error.name === "AbortError") return t("error.cancelled", {}, locale);
+  if (error instanceof DOMException && error.name === "TimeoutError") return t("error.timeout", {}, locale);
   if (error instanceof Error && error.message.trim()) return error.message;
-  return "Unknown browser state";
+  return t("error.unknown", {}, locale);
 };
 var surfaceTitleHeader = (value) => Array.from(String(value ?? ""), (character) => {
   const codePoint = character.codePointAt(0);
@@ -8894,6 +9328,7 @@ var createService = ({ runtime, token, port = 0 }) => {
   const handle = async (request, response, signal) => {
     if (!authorized(request, token)) return text(response, 401, "Unauthorized\n");
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const locale = pickLocale(url.searchParams.get("locale"));
     if (request.method === "GET" && url.pathname === "/health") return json(response, 200, { ok: true });
     if (request.method === "POST" && url.pathname === BROWSER_PROVIDER_PATH) {
       const parsed = readBrowserProviderRequest(await readBody(request));
@@ -8929,7 +9364,7 @@ var createService = ({ runtime, token, port = 0 }) => {
       return json(response, 200, { results: parsed.waits.map((wait2) => checkHandbackWait(runtime, wait2)) });
     }
     if (url.pathname === "/status" && request.method === "GET") {
-      return json(response, 200, await status.view(url.searchParams.get("directory") || null));
+      return json(response, 200, await status.view(url.searchParams.get("directory") || null, locale));
     }
     if (url.pathname === "/status" && request.method === "POST") {
       const id = stringProperty(await readObjectBody(request), "id");
@@ -8938,12 +9373,12 @@ var createService = ({ runtime, token, port = 0 }) => {
         await status.act(id);
         return json(response, 200, { ok: true });
       } catch (error) {
-        return json(response, 404, { message: errorMessage(error).slice(0, 300) });
+        return json(response, 404, { message: errorMessage(error, locale).slice(0, 300) });
       }
     }
     const access = dockAccess(request);
     if (request.method === "GET" && url.pathname === "/browser/state") {
-      return json(response, 200, runtime.state(access, { problems: url.searchParams.get("problems") === "1" }));
+      return json(response, 200, runtime.state(access, { problems: url.searchParams.get("problems") === "1", locale }));
     }
     if (request.method === "POST" && url.pathname === "/browser/scope") {
       const body = await readObjectBody(request);
@@ -8955,9 +9390,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.openScope({ directory, sessionId }, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/select") {
@@ -8967,9 +9402,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       if (!id || generation === null) return text(response, 400, "scopeId and generation are required\n");
       try {
         await runtime.selectScope(id, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/navigate") {
@@ -8979,9 +9414,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       if (!target || generation === null) return text(response, 400, "url and generation are required\n");
       try {
         await runtime.navigate(withScheme(target), generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     const historyCommands = ["/browser/back", "/browser/forward", "/browser/reload", "/browser/stop"];
@@ -8994,9 +9429,9 @@ var createService = ({ runtime, token, port = 0 }) => {
         else if (url.pathname === "/browser/forward") await runtime.forward(generation, access);
         else if (url.pathname === "/browser/stop") await runtime.stop(generation, access);
         else await runtime.reload(generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     const tabOperation = request.method === "POST" ? /^\/browser\/tabs\/(new|select|close)$/.exec(url.pathname)?.[1] : null;
@@ -9011,9 +9446,9 @@ var createService = ({ runtime, token, port = 0 }) => {
         if (tabOperation === "new") await runtime.newTab(generation, access);
         else if (tabOperation === "select") await runtime.selectTab(tabId, generation, access);
         else await runtime.closeTab(tabId, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/viewer") {
@@ -9024,7 +9459,7 @@ var createService = ({ runtime, token, port = 0 }) => {
       if (ratio !== void 0 && !validRatio || theme === null || ratio === void 0 && theme === void 0) {
         return text(response, 400, "Send devicePixelRatio from 0.25 to 8, a host theme, or both\n");
       }
-      if (theme) runtime.setViewerTheme(theme);
+      if (theme) runtime.setViewerTheme({ ...theme, locale });
       if (validRatio) await runtime.setDevicePixelRatio(ratio);
       return json(response, 200, runtime.state());
     }
@@ -9038,9 +9473,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.setViewport(viewport, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/type") {
@@ -9055,7 +9490,7 @@ var createService = ({ runtime, token, port = 0 }) => {
         response.writeHead(204);
         return response.end();
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/devtools") {
@@ -9064,9 +9499,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       if (typeof body?.open !== "boolean" || generation === null) return text(response, 400, "open and generation are required\n");
       try {
         await runtime.setDevTools(body.open, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/dialog") {
@@ -9078,9 +9513,9 @@ var createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.answerDialog(body.accept, answer, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     if (request.method === "POST" && url.pathname === "/browser/select-compatibility") {
@@ -9092,20 +9527,20 @@ var createService = ({ runtime, token, port = 0 }) => {
       }
       try {
         await runtime.setNativeSelectCompatibility(enabled, generation, access);
-        return json(response, 200, runtime.state(access));
+        return json(response, 200, runtime.state(access, { locale }));
       } catch (error) {
-        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error) });
+        return json(response, dockErrorStatus(error), { ok: false, error: errorMessage(error, locale) });
       }
     }
     const inspectorOperation = /^\/inspector\/(start|events|clear|stop|evaluate|request)$/.exec(url.pathname)?.[1];
     if (inspectorOperation) {
       try {
         const result = await handleInspector(runtime, inspectorOperation, request, url);
-        if (result === null) return json(response, 400, { ok: false, code: "INVALID_REQUEST", error: new InspectorError("INVALID_REQUEST").message });
+        if (result === null) return json(response, 400, { ok: false, code: "INVALID_REQUEST", error: new InspectorError("INVALID_REQUEST").say(locale) });
         return json(response, 200, result);
       } catch (error) {
         if (!(error instanceof InspectorError)) throw error;
-        return json(response, INSPECTOR_STATUS[error.code] ?? 400, { ok: false, code: error.code, error: error.message });
+        return json(response, INSPECTOR_STATUS[error.code] ?? 400, { ok: false, code: error.code, error: error.say(locale) });
       }
     }
     if (request.method === "GET" && url.pathname === SURFACE_FRAME_PATH) {

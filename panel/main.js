@@ -1,3 +1,4 @@
+"use strict";
 (() => {
   // node_modules/@openchamber/sdk/dist/api-version.js
   var OPENCHAMBER_SDK_CHANNEL = "openchamber.sdk";
@@ -554,8 +555,8 @@
         return;
       post({ channel: OPENCHAMBER_SDK_CHANNEL, v: OPENCHAMBER_SDK_API_VERSION, type: "generate-late-listen" });
     };
-    const emit = (listeners, value) => {
-      for (const listener of listeners) {
+    const emit = (listeners2, value) => {
+      for (const listener of listeners2) {
         try {
           listener(value);
         } catch (error) {
@@ -831,8 +832,8 @@
           processor.onaudioprocess = null;
           processor.disconnect();
           queue.clear();
-          for (const track of destination.stream.getTracks())
-            track.stop();
+          for (const track2 of destination.stream.getTracks())
+            track2.stop();
           void context.close().catch(() => void 0);
         }
       };
@@ -1978,13 +1979,474 @@ ${GUEST_SCROLLBAR_CSS}
 ${UI_SIZE_CSS}
 ${GUEST_UI_LOOK_CSS}`;
 
+  // src/i18n.ts
+  var LOCALES = ["en", "es"];
+  var match = (tag) => {
+    const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
+    return LOCALES.find((one) => one === base) ?? null;
+  };
+  var pickLocale = (tag) => match(tag) ?? "en";
+  var detectLocale = (hostLocale) => {
+    if (hostLocale) return pickLocale(hostLocale);
+    const browser = globalThis;
+    return (browser.navigator?.languages ?? []).map(match).find((one) => one !== null) ?? "en";
+  };
+  var current = "en";
+  var track = () => {
+  };
+  var listeners = /* @__PURE__ */ new Set();
+  var getLocale = () => {
+    track();
+    return current;
+  };
+  var setLocale = (locale) => {
+    if (locale === current) return;
+    current = locale;
+    for (const listener of listeners) listener(locale);
+  };
+  var onLocaleChange = (listener) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  var made = /* @__PURE__ */ new Map();
+  var cached = (kind, locale, options, make) => {
+    const key = `${kind} ${locale} ${JSON.stringify(options)}`;
+    if (!made.has(key)) made.set(key, make());
+    return made.get(key);
+  };
+  var formatNumber = (value, { locale = getLocale(), ...options } = {}) => cached("n", locale, options, () => new Intl.NumberFormat(locale, options)).format(value);
+  var UNITS = [
+    ["second", 60],
+    ["minute", 60],
+    ["hour", 24],
+    ["day", 7],
+    ["week", 4.35],
+    ["month", 12],
+    ["year", Number.POSITIVE_INFINITY]
+  ];
+  var PLURAL = /\{(\w+), plural,((?:\s*=?\w+\s*\{(?:[^{}]|\{\w+\})*\})+)\s*\}/g;
+  var FORM = /(=?\w+)\s*\{((?:[^{}]|\{\w+\})*)\}/g;
+  var interpolate = (template, params = {}, locale = getLocale()) => template.replaceAll(PLURAL, (_, name, forms) => {
+    const count = Number(params[name]);
+    const rules = cached("p", locale, {}, () => new Intl.PluralRules(locale));
+    const found = new Map([...forms.matchAll(FORM)].map(([, which, text]) => [which, text]));
+    const form = found.get(`=${count}`) ?? found.get(rules.select(count)) ?? found.get("other");
+    return (form ?? "").replaceAll("#", `{${name}}`);
+  }).replaceAll(/\{(\w+)\}/g, (whole, name) => {
+    const value = params[name];
+    if (value === void 0) return whole;
+    return typeof value === "number" ? formatNumber(value, { locale }) : value;
+  });
+  var createTranslate = (dictionaries) => (key, params, locale = getLocale()) => interpolate(dictionaries[locale][key], params, locale);
+
+  // src/locale.js
+  var followHostLocale = (host2, redraw) => {
+    setLocale(detectLocale());
+    document.documentElement.lang = getLocale();
+    onLocaleChange((next) => {
+      document.documentElement.lang = next;
+      redraw();
+    });
+    return host2.onReady((context) => setLocale(detectLocale(context.locale)));
+  };
+  var withLocale = (request2) => ({ ...request2, query: { ...request2.query, locale: getLocale() } });
+
+  // src/messages.en.ts
+  var en = {
+    "common.cancel": "Cancel",
+    "common.yes": "Yes",
+    "common.no": "No",
+    "nav.back": "Back",
+    "nav.forward": "Forward",
+    "nav.reload": "Reload",
+    "nav.stop": "Stop loading",
+    "dock.session": "Browser session",
+    "dock.typingField": "Text to type into the page",
+    "dock.address": "Address",
+    "dock.pages": "Pages",
+    "dock.newTab": "New tab",
+    "dock.closeTab": "Close {page}",
+    "dock.openForChat": "Open for this chat",
+    "dock.openForChatTitle": "Open a browser for {chat}",
+    "dock.project": "project",
+    "dock.selectMenusOn": "Disable visible native select menus",
+    "dock.selectMenusOff": "Show native select menus in the shared browser",
+    "dock.devtoolsOpen": "Close Chrome DevTools and show the page",
+    "dock.devtoolsClosed": "Open Chrome DevTools for this page",
+    "dock.keyboardHide": "Hide the keyboard",
+    "dock.keyboardType": "Type into the page with the keyboard",
+    "dock.keyboardTakeControl": "Tap a field in the page to take control, then type into it",
+    "dock.problems": "{errors, plural, one {# error} other {# errors}} and {warnings, plural, one {# warning} other {# warnings}} on this page.",
+    "dock.problemsHide": "Hide the list.",
+    "dock.problemsShow": "Show them under the address bar.",
+    "dock.serviceStatus": "Service returned {status}",
+    "dock.commandFailed": "Browser command failed",
+    "dock.serviceUnavailable": "Browser service unavailable",
+    "dock.typingFailed": "Typing failed",
+    "dock.copyTooLong": "This text is too long to copy from the shared browser.",
+    "dock.copySelectFirst": "Select text on the page to copy it.",
+    "dock.copyReady": "The copied text is ready.",
+    "viewport.group": "Viewport",
+    "viewport.size": "Viewport size",
+    "viewport.fit": "Fit panel",
+    "viewport.mobile": "Mobile",
+    "viewport.tablet": "Tablet",
+    "viewport.desktop": "Desktop",
+    "viewport.preset": "{name} {width} \xD7 {height}",
+    "viewport.custom": "Custom size\u2026",
+    "viewport.current": "Custom {width} \xD7 {height}",
+    "viewport.rotate": "Rotate the viewport",
+    "viewport.emulateMobile": "Emulate a mobile device",
+    "viewport.width": "Viewport width",
+    "viewport.height": "Viewport height",
+    "viewport.pixels": "A whole number of pixels up to {max}",
+    "viewport.apply": "Apply this size",
+    "viewport.agentChose": "The agent chose this viewport. Pick another size to take it over.",
+    "console.label": "Page errors and warnings",
+    "console.header": "Errors and warnings since this page loaded. Browser inspector, under Extension pages, has the full console and network.",
+    "console.list": "Errors and warnings since this page loaded",
+    "console.error": "Error",
+    "console.warning": "Warning",
+    "console.empty": "No errors or warnings since this page loaded.",
+    "dialog.label": "The page asks",
+    "dialog.answer": "Answer",
+    "dialog.ok": "OK",
+    "dialog.confirm": "The page asks you to confirm",
+    "status.ready": "Click or type in the page to take control. Enter an address and press Enter to navigate.",
+    "status.waitingForChat": "Open this chat's browser or ask the agent to use openchamber_web",
+    "status.waiting": "Ask the agent to open a page with openchamber_web",
+    "status.waitingTitle": "The browser starts with the agent's first browser action in a chat, or when you open it for the chat you are viewing.",
+    "status.youControl": "You have control of the page, so this toolbar acts on it too.",
+    "status.otherControls": "Another viewer has control of the page. The toolbar works again once they hand it back.",
+    "status.agent": "Waiting for the agent action to finish",
+    "inspector.title": "Browser inspector",
+    "inspector.starting": "Starting capture",
+    "inspector.hint": "Capture starts when you open the inspector. Closing it clears captured data.",
+    "inspector.emptyTitle": "Open a page in Server Browser to inspect it",
+    "inspector.emptyBody": "The inspector follows the tab visible in Server Browser and checks again every two seconds.",
+    "inspector.console": "Console",
+    "inspector.consoleMessages": "Console messages",
+    "inspector.runPlaceholder": "Run JavaScript in the page",
+    "inspector.runLabel": "JavaScript to run in the page",
+    "inspector.runHint": "Ctrl/Cmd+Enter to run. Enter adds a new line.",
+    "inspector.network": "Network",
+    "inspector.requests": "Captured requests",
+    "inspector.details": "Request details",
+    "inspector.method": "Method",
+    "inspector.status": "Status",
+    "inspector.url": "URL",
+    "inspector.type": "Type",
+    "inspector.size": "Size",
+    "inspector.time": "Time",
+    "inspector.filter": "Filter messages or requests",
+    "inspector.filterLabel": "Filter inspector entries",
+    "inspector.omitted": "Entries omitted: {n}",
+    "inspector.debug": "Debug",
+    "inspector.info": "Info",
+    "inspector.log": "Log",
+    "inspector.warning": "Warning",
+    "inspector.error": "Error",
+    "inspector.command": "Command",
+    "inspector.result": "Result",
+    "inspector.errorResult": "Error result",
+    "inspector.truncated": "Truncated",
+    "inspector.pending": "Pending",
+    "inspector.failed": "Failed",
+    "inspector.complete": "Complete",
+    "inspector.cached": "{type} (cache)",
+    "inspector.milliseconds": "{ms} ms",
+    "inspector.closeDetails": "Close request details",
+    "inspector.general": "General",
+    "inspector.contentType": "Content type",
+    "inspector.state": "State",
+    "inspector.duration": "Duration",
+    "inspector.transferred": "Transferred",
+    "inspector.fromCache": "From cache",
+    "inspector.failure": "Failure",
+    "inspector.unavailable": "Unavailable",
+    "inspector.noHeaders": "No headers available.",
+    "inspector.requestHeaders": "Request headers",
+    "inspector.responseHeaders": "Response headers",
+    "inspector.bodies": "Bodies",
+    "inspector.loadBodies": "Load bodies",
+    "inspector.requestBody": "Request body",
+    "inspector.responseBody": "Response body",
+    "inspector.noBody": "No body available.",
+    "inspector.previewTruncated": "Preview truncated.",
+    "inspector.bodyNotRequested": "Bodies are loaded only when you request them.",
+    "inspector.bodyUnavailable": "Bodies are no longer available for this request.",
+    "inspector.bodyUnsupported": "Body preview is not supported for this response.",
+    "inspector.noPage": "No browser page is visible",
+    "inspector.captureFailed": "Could not start capture",
+    "inspector.tryAgain": "Try again",
+    "inspector.visibleTab": "the visible tab",
+    "inspector.capturing": "Capturing {tab}",
+    "inspector.capturingNewTab": "Capturing a new tab",
+    "inspector.clear": "Clear",
+    "inspector.previous": "Previous command",
+    "inspector.next": "Next command",
+    "inspector.run": "Run",
+    "inspector.running": "Running",
+    "inspector.tooLong": "Enter JavaScript with at most {max} characters.",
+    "inspector.notCapturing": "The inspector is not capturing a page yet.",
+    "inspector.evaluationTimeout": "JavaScript timed out. The page may still be running it.",
+    "inspector.evaluationFailed": "Could not run the JavaScript. Try again.",
+    "inspector.busy": "Another command is still running, or the JavaScript is too long.",
+    "inspector.requestGone": "This request is no longer available.",
+    "inspector.requestFailed": "Could not load request details. Try again.",
+    "inspector.serviceStatus": "The browser service answered {status}",
+    "inspectorError.unavailable": "The inspector needs an open browser tab",
+    "inspectorError.invalidRequest": "The inspector request is invalid or another request is still running",
+    "inspectorError.captureGone": "This inspector capture is no longer available",
+    "inspectorError.evaluationFailed": "Could not run JavaScript in this page",
+    "inspectorError.evaluationTimeout": "JavaScript evaluation exceeded the time limit",
+    "inspectorError.requestGone": "This captured request is no longer available",
+    "inspectorError.requestFailed": "Could not read the captured request",
+    "inspectorError.captureFailed": "Could not start the browser inspector",
+    "inspectorError.agentActive": "The agent is using the browser; run JavaScript once its action finishes",
+    "section.memory": "Memory of the server's Chrome for {n, plural, one {one browser} other {# browsers}}, across all projects",
+    "section.agentWorking": "Agent working",
+    "section.youControl": "You have control",
+    "section.idle": "Idle",
+    "section.tabs": "{n, plural, one {# tab} other {# tabs}}",
+    "section.chat": "chat {id}",
+    "section.close": "Close",
+    "section.closeConfirm": "Close it?",
+    "section.noneInProject": "No browser in this project. The agent opens one with openchamber_web.",
+    "section.noneYet": "No browser yet. The agent opens one with openchamber_web.",
+    "menu.copy": "Copy",
+    "menu.paste": "Paste",
+    "notice.chromeStopped": "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
+    "error.dockLocked": "Dock controls are available only while the shared surface is idle or to the viewer in control",
+    "error.viewChanged": "The browser view changed before the dock command ran",
+    "error.dialogOpen": "The page is waiting for an answer to its dialog; answer it in the panel first",
+    "error.noScope": "No browser scope is available yet",
+    "error.scopeGone": "The selected browser scope no longer exists",
+    "error.scopeLimit": "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
+    "error.alreadyClosed": "This browser is already closed",
+    "error.tapToType": "Tap the page to take control, then type",
+    "error.tabGone": "That tab is no longer open",
+    "error.absoluteUrl": "Open an absolute http(s) URL",
+    "error.navigationFailed": "Navigation failed: {reason}",
+    "error.nothingBack": "There is nothing to go back to",
+    "error.nothingForward": "There is nothing to go forward to",
+    "error.noDialog": "The page has no dialog open",
+    "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+    "error.cancelled": "Browser action was cancelled",
+    "error.timeout": "The page did not respond in time",
+    "error.unknown": "Unknown browser state"
+  };
+
+  // src/messages.es.ts
+  var es = {
+    "common.cancel": "Cancelar",
+    "common.yes": "S\xED",
+    "common.no": "No",
+    "nav.back": "Atr\xE1s",
+    "nav.forward": "Adelante",
+    "nav.reload": "Recargar",
+    "nav.stop": "Detener la carga",
+    "dock.session": "Sesi\xF3n del navegador",
+    "dock.typingField": "Texto para escribir en la p\xE1gina",
+    "dock.address": "Direcci\xF3n",
+    "dock.pages": "P\xE1ginas",
+    "dock.newTab": "Pesta\xF1a nueva",
+    "dock.closeTab": "Cerrar {page}",
+    "dock.openForChat": "Abrir para este chat",
+    "dock.openForChatTitle": "Abrir un navegador para {chat}",
+    "dock.project": "proyecto",
+    "dock.selectMenusOn": "Desactivar los men\xFAs de selecci\xF3n nativos visibles",
+    "dock.selectMenusOff": "Mostrar los men\xFAs de selecci\xF3n nativos en el navegador compartido",
+    "dock.devtoolsOpen": "Cerrar las DevTools de Chrome y mostrar la p\xE1gina",
+    "dock.devtoolsClosed": "Abrir las DevTools de Chrome para esta p\xE1gina",
+    "dock.keyboardHide": "Ocultar el teclado",
+    "dock.keyboardType": "Escribir en la p\xE1gina con el teclado",
+    "dock.keyboardTakeControl": "Toca un campo de la p\xE1gina para tomar el control y luego escribe en \xE9l",
+    "dock.problems": "{errors, plural, one {# error} other {# errores}} y {warnings, plural, one {# aviso} other {# avisos}} en esta p\xE1gina.",
+    "dock.problemsHide": "Ocultar la lista.",
+    "dock.problemsShow": "Mostrarlos bajo la barra de direcciones.",
+    "dock.serviceStatus": "El servicio respondi\xF3 {status}",
+    "dock.commandFailed": "Fall\xF3 la orden al navegador",
+    "dock.serviceUnavailable": "El servicio del navegador no est\xE1 disponible",
+    "dock.typingFailed": "No se pudo escribir",
+    "dock.copyTooLong": "Este texto es demasiado largo para copiarlo desde el navegador compartido.",
+    "dock.copySelectFirst": "Selecciona texto en la p\xE1gina para copiarlo.",
+    "dock.copyReady": "El texto copiado est\xE1 listo.",
+    "viewport.group": "Ventana",
+    "viewport.size": "Tama\xF1o de la ventana",
+    "viewport.fit": "Ajustar al panel",
+    "viewport.mobile": "M\xF3vil",
+    "viewport.tablet": "Tableta",
+    "viewport.desktop": "Escritorio",
+    "viewport.preset": "{name} {width} \xD7 {height}",
+    "viewport.custom": "Otro tama\xF1o\u2026",
+    "viewport.current": "Otro: {width} \xD7 {height}",
+    "viewport.rotate": "Girar la ventana",
+    "viewport.emulateMobile": "Emular un dispositivo m\xF3vil",
+    "viewport.width": "Ancho de la ventana",
+    "viewport.height": "Alto de la ventana",
+    "viewport.pixels": "Un n\xFAmero entero de p\xEDxeles hasta {max}",
+    "viewport.apply": "Aplicar este tama\xF1o",
+    "viewport.agentChose": "El agente eligi\xF3 este tama\xF1o. Elige otro para tomarlo t\xFA.",
+    "console.label": "Errores y avisos de la p\xE1gina",
+    "console.header": "Errores y avisos desde que carg\xF3 esta p\xE1gina. Browser inspector, en P\xE1ginas de extensiones, tiene la consola y la red completas.",
+    "console.list": "Errores y avisos desde que carg\xF3 esta p\xE1gina",
+    "console.error": "Error",
+    "console.warning": "Aviso",
+    "console.empty": "Ning\xFAn error ni aviso desde que carg\xF3 esta p\xE1gina.",
+    "dialog.label": "La p\xE1gina pregunta",
+    "dialog.answer": "Respuesta",
+    "dialog.ok": "Aceptar",
+    "dialog.confirm": "La p\xE1gina te pide confirmar",
+    "status.ready": "Haz clic o escribe en la p\xE1gina para tomar el control. Escribe una direcci\xF3n y pulsa Intro para ir a ella.",
+    "status.waitingForChat": "Abre el navegador de este chat o pide al agente que use openchamber_web",
+    "status.waiting": "Pide al agente que abra una p\xE1gina con openchamber_web",
+    "status.waitingTitle": "El navegador arranca con la primera acci\xF3n del agente en un chat, o cuando lo abres para el chat que est\xE1s viendo.",
+    "status.youControl": "Tienes el control de la p\xE1gina, as\xED que esta barra tambi\xE9n act\xFAa sobre ella.",
+    "status.otherControls": "Otra persona tiene el control de la p\xE1gina. La barra vuelve a funcionar cuando lo devuelva.",
+    "status.agent": "Esperando a que termine la acci\xF3n del agente",
+    "inspector.title": "Inspector del navegador",
+    "inspector.starting": "Iniciando la captura",
+    "inspector.hint": "La captura empieza al abrir el inspector. Al cerrarlo se borra lo capturado.",
+    "inspector.emptyTitle": "Abre una p\xE1gina en Server Browser para inspeccionarla",
+    "inspector.emptyBody": "El inspector sigue la pesta\xF1a visible en Server Browser y vuelve a revisar cada dos segundos.",
+    "inspector.console": "Consola",
+    "inspector.consoleMessages": "Mensajes de la consola",
+    "inspector.runPlaceholder": "Ejecuta JavaScript en la p\xE1gina",
+    "inspector.runLabel": "JavaScript para ejecutar en la p\xE1gina",
+    "inspector.runHint": "Ctrl/Cmd+Intro para ejecutar. Intro a\xF1ade una l\xEDnea.",
+    "inspector.network": "Red",
+    "inspector.requests": "Solicitudes capturadas",
+    "inspector.details": "Detalles de la solicitud",
+    "inspector.method": "M\xE9todo",
+    "inspector.status": "Estado",
+    "inspector.url": "URL",
+    "inspector.type": "Tipo",
+    "inspector.size": "Tama\xF1o",
+    "inspector.time": "Tiempo",
+    "inspector.filter": "Filtrar mensajes o solicitudes",
+    "inspector.filterLabel": "Filtrar las entradas del inspector",
+    "inspector.omitted": "Entradas omitidas: {n}",
+    "inspector.debug": "Depuraci\xF3n",
+    "inspector.info": "Info",
+    "inspector.log": "Log",
+    "inspector.warning": "Aviso",
+    "inspector.error": "Error",
+    "inspector.command": "Orden",
+    "inspector.result": "Resultado",
+    "inspector.errorResult": "Resultado con error",
+    "inspector.truncated": "Recortado",
+    "inspector.pending": "Pendiente",
+    "inspector.failed": "Fallida",
+    "inspector.complete": "Completa",
+    "inspector.cached": "{type} (cach\xE9)",
+    "inspector.milliseconds": "{ms} ms",
+    "inspector.closeDetails": "Cerrar los detalles de la solicitud",
+    "inspector.general": "General",
+    "inspector.contentType": "Tipo de contenido",
+    "inspector.state": "Situaci\xF3n",
+    "inspector.duration": "Duraci\xF3n",
+    "inspector.transferred": "Transferido",
+    "inspector.fromCache": "De la cach\xE9",
+    "inspector.failure": "Fallo",
+    "inspector.unavailable": "No disponible",
+    "inspector.noHeaders": "No hay encabezados.",
+    "inspector.requestHeaders": "Encabezados de la solicitud",
+    "inspector.responseHeaders": "Encabezados de la respuesta",
+    "inspector.bodies": "Cuerpos",
+    "inspector.loadBodies": "Cargar los cuerpos",
+    "inspector.requestBody": "Cuerpo de la solicitud",
+    "inspector.responseBody": "Cuerpo de la respuesta",
+    "inspector.noBody": "No hay cuerpo.",
+    "inspector.previewTruncated": "Vista previa recortada.",
+    "inspector.bodyNotRequested": "Los cuerpos se cargan solo cuando los pides.",
+    "inspector.bodyUnavailable": "Los cuerpos de esta solicitud ya no est\xE1n disponibles.",
+    "inspector.bodyUnsupported": "No se puede previsualizar el cuerpo de esta respuesta.",
+    "inspector.noPage": "No hay ninguna p\xE1gina del navegador visible",
+    "inspector.captureFailed": "No se pudo iniciar la captura",
+    "inspector.tryAgain": "Reintentar",
+    "inspector.visibleTab": "la pesta\xF1a visible",
+    "inspector.capturing": "Capturando {tab}",
+    "inspector.capturingNewTab": "Capturando una pesta\xF1a nueva",
+    "inspector.clear": "Limpiar",
+    "inspector.previous": "Orden anterior",
+    "inspector.next": "Orden siguiente",
+    "inspector.run": "Ejecutar",
+    "inspector.running": "Ejecutando",
+    "inspector.tooLong": "Escribe JavaScript de {max} caracteres como m\xE1ximo.",
+    "inspector.notCapturing": "El inspector todav\xEDa no est\xE1 capturando una p\xE1gina.",
+    "inspector.evaluationTimeout": "El JavaScript super\xF3 el tiempo. Puede que la p\xE1gina a\xFAn lo est\xE9 ejecutando.",
+    "inspector.evaluationFailed": "No se pudo ejecutar el JavaScript. Int\xE9ntalo de nuevo.",
+    "inspector.busy": "Otra orden sigue en curso, o el JavaScript es demasiado largo.",
+    "inspector.requestGone": "Esta solicitud ya no est\xE1 disponible.",
+    "inspector.requestFailed": "No se pudieron cargar los detalles de la solicitud. Int\xE9ntalo de nuevo.",
+    "inspector.serviceStatus": "El servicio del navegador respondi\xF3 {status}",
+    "inspectorError.unavailable": "El inspector necesita una pesta\xF1a abierta del navegador",
+    "inspectorError.invalidRequest": "La solicitud al inspector no es v\xE1lida u otra solicitud sigue en curso",
+    "inspectorError.captureGone": "Esta captura del inspector ya no est\xE1 disponible",
+    "inspectorError.evaluationFailed": "No se pudo ejecutar JavaScript en esta p\xE1gina",
+    "inspectorError.evaluationTimeout": "La evaluaci\xF3n de JavaScript super\xF3 el tiempo l\xEDmite",
+    "inspectorError.requestGone": "Esta solicitud capturada ya no est\xE1 disponible",
+    "inspectorError.requestFailed": "No se pudo leer la solicitud capturada",
+    "inspectorError.captureFailed": "No se pudo iniciar el inspector del navegador",
+    "inspectorError.agentActive": "El agente est\xE1 usando el navegador; ejecuta JavaScript cuando termine su acci\xF3n",
+    "section.memory": "Memoria del Chrome del servidor para {n, plural, one {un navegador} other {# navegadores}}, en todos los proyectos",
+    "section.agentWorking": "El agente trabaja",
+    "section.youControl": "Tienes el control",
+    "section.idle": "Inactivo",
+    "section.tabs": "{n, plural, one {# pesta\xF1a} other {# pesta\xF1as}}",
+    "section.chat": "chat {id}",
+    "section.close": "Cerrar",
+    "section.closeConfirm": "\xBFCerrarlo?",
+    "section.noneInProject": "Ning\xFAn navegador en este proyecto. El agente abre uno con openchamber_web.",
+    "section.noneYet": "Todav\xEDa no hay navegador. El agente abre uno con openchamber_web.",
+    "menu.copy": "Copiar",
+    "menu.paste": "Pegar",
+    "notice.chromeStopped": "Chrome se detuvo inesperadamente. La pr\xF3xima acci\xF3n del navegador en este chat abre uno nuevo.",
+    "error.dockLocked": "Los controles de la barra solo funcionan mientras nadie usa la superficie compartida, o para quien tiene el control",
+    "error.viewChanged": "La vista del navegador cambi\xF3 antes de que se ejecutara la orden",
+    "error.dialogOpen": "La p\xE1gina espera una respuesta a su di\xE1logo; resp\xF3ndelo primero en el panel",
+    "error.noScope": "Todav\xEDa no hay ning\xFAn navegador disponible",
+    "error.scopeGone": "El navegador elegido ya no existe",
+    "error.scopeLimit": "El l\xEDmite de navegadores ({max}) est\xE1 ocupado por chats activos en el \xFAltimo minuto; int\xE9ntalo de nuevo en un momento",
+    "error.alreadyClosed": "Este navegador ya est\xE1 cerrado",
+    "error.tapToType": "Toca la p\xE1gina para tomar el control y luego escribe",
+    "error.tabGone": "Esa pesta\xF1a ya no est\xE1 abierta",
+    "error.absoluteUrl": "Abre una URL http(s) absoluta",
+    "error.navigationFailed": "Fall\xF3 la navegaci\xF3n: {reason}",
+    "error.nothingBack": "No hay nada a lo que volver",
+    "error.nothingForward": "No hay nada a lo que avanzar",
+    "error.noDialog": "La p\xE1gina no tiene ning\xFAn di\xE1logo abierto",
+    "error.chromeStopped": "El Chrome de este chat se detuvo inesperadamente; repite la acci\xF3n para abrir un navegador nuevo",
+    "error.cancelled": "Se cancel\xF3 la acci\xF3n del navegador",
+    "error.timeout": "La p\xE1gina no respondi\xF3 a tiempo",
+    "error.unknown": "Estado del navegador desconocido"
+  };
+
+  // src/messages.ts
+  var t = createTranslate({ en, es });
+
   // src/panel.js
   var host = connectHost();
   var root = document.querySelector("#root");
   if (!root) throw new Error("Missing panel root");
+  var relabels = [];
+  var translated = (apply) => {
+    relabels.push(apply);
+    apply();
+  };
+  var titled = (node, key) => translated(() => {
+    node.title = t(key);
+    node.setAttribute("aria-label", node.title);
+  });
+  followHostLocale(host, () => {
+    for (const apply of relabels) apply();
+    render();
+  });
+  var pixels = (value) => formatNumber(value, { useGrouping: false });
   var scopeSelect = document.createElement("select");
   scopeSelect.className = "scope-select";
-  scopeSelect.setAttribute("aria-label", "Browser session");
+  translated(() => scopeSelect.setAttribute("aria-label", t("dock.session")));
   var status = document.createElement("span");
   status.className = "status";
   status.setAttribute("role", "status");
@@ -2015,8 +2477,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var back = document.createElement("button");
   back.type = "button";
   back.className = "toolbar-button";
-  back.title = "Back";
-  back.setAttribute("aria-label", "Back");
+  titled(back, "nav.back");
   setIcon(back, (svg) => {
     addPath(svg, "m15 18-6-6 6-6");
     addLine(svg, { x1: "9", y1: "12", x2: "20", y2: "12" });
@@ -2024,8 +2485,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var forward = document.createElement("button");
   forward.type = "button";
   forward.className = "toolbar-button";
-  forward.title = "Forward";
-  forward.setAttribute("aria-label", "Forward");
+  titled(forward, "nav.forward");
   setIcon(forward, (svg) => {
     addPath(svg, "m9 18 6-6-6-6");
     addLine(svg, { x1: "4", y1: "12", x2: "15", y2: "12" });
@@ -2035,11 +2495,11 @@ ${GUEST_UI_LOOK_CSS}`;
   reload.className = "toolbar-button";
   var reloadShowsStop = null;
   var drawReload = (loading) => {
+    reload.title = t(loading ? "nav.stop" : "nav.reload");
+    reload.setAttribute("aria-label", reload.title);
     if (reloadShowsStop === loading) return;
     reloadShowsStop = loading;
     reload.replaceChildren();
-    reload.title = loading ? "Stop loading" : "Reload";
-    reload.setAttribute("aria-label", reload.title);
     setIcon(reload, loading ? (svg) => {
       addLine(svg, { x1: "6", y1: "6", x2: "18", y2: "18" });
       addLine(svg, { x1: "18", y1: "6", x2: "6", y2: "18" });
@@ -2079,7 +2539,7 @@ ${GUEST_UI_LOOK_CSS}`;
   typingField.autocomplete = "off";
   typingField.autocapitalize = "off";
   typingField.spellcheck = false;
-  typingField.setAttribute("aria-label", "Text to type into the page");
+  translated(() => typingField.setAttribute("aria-label", t("dock.typingField")));
   var address = document.createElement("input");
   address.type = "text";
   address.inputMode = "url";
@@ -2088,32 +2548,36 @@ ${GUEST_UI_LOOK_CSS}`;
   address.placeholder = "https://example.com";
   address.autocomplete = "off";
   address.spellcheck = false;
-  address.setAttribute("aria-label", "Address");
+  translated(() => address.setAttribute("aria-label", t("dock.address")));
   var omnibox = document.createElement("div");
   omnibox.className = "omnibox";
   var VIEWPORT_PRESETS = Object.freeze({
-    mobile: Object.freeze({ label: "Mobile", width: 390, height: 844, mobile: true }),
-    tablet: Object.freeze({ label: "Tablet", width: 768, height: 1024, mobile: false }),
-    desktop: Object.freeze({ label: "Desktop", width: 1440, height: 900, mobile: false })
+    mobile: Object.freeze({ label: "viewport.mobile", width: 390, height: 844, mobile: true }),
+    tablet: Object.freeze({ label: "viewport.tablet", width: 768, height: 1024, mobile: false }),
+    desktop: Object.freeze({ label: "viewport.desktop", width: 1440, height: 900, mobile: false })
   });
   var viewportSelect = document.createElement("select");
   viewportSelect.className = "viewport-select";
-  viewportSelect.setAttribute("aria-label", "Viewport size");
-  var customOption = new Option("Custom size\u2026", "custom");
+  var fitOption = new Option("", "auto");
+  var presetOptions = Object.keys(VIEWPORT_PRESETS).map((id) => new Option("", id));
+  var customOption = new Option("", "custom");
   var currentCustomOption = new Option("", "current");
   currentCustomOption.hidden = true;
   currentCustomOption.disabled = true;
-  viewportSelect.append(
-    new Option("Fit panel", "auto"),
-    ...Object.entries(VIEWPORT_PRESETS).map(([id, preset]) => new Option(`${preset.label} ${preset.width} \xD7 ${preset.height}`, id)),
-    currentCustomOption,
-    customOption
-  );
+  viewportSelect.append(fitOption, ...presetOptions, currentCustomOption, customOption);
+  translated(() => {
+    viewportSelect.setAttribute("aria-label", t("viewport.size"));
+    fitOption.text = t("viewport.fit");
+    for (const option of presetOptions) {
+      const preset = VIEWPORT_PRESETS[option.value];
+      option.text = t("viewport.preset", { name: t(preset.label), width: pixels(preset.width), height: pixels(preset.height) });
+    }
+    customOption.text = t("viewport.custom");
+  });
   var rotate = document.createElement("button");
   rotate.type = "button";
   rotate.className = "toolbar-button";
-  rotate.title = "Rotate the viewport";
-  rotate.setAttribute("aria-label", rotate.title);
+  titled(rotate, "viewport.rotate");
   setIcon(rotate, (svg) => {
     addPath(svg, "M4 12a8 8 0 0 1 13.66-5.66L20 8.5");
     addPath(svg, "M20 3.5v5h-5");
@@ -2123,8 +2587,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var mobileToggle = document.createElement("button");
   mobileToggle.type = "button";
   mobileToggle.className = "toolbar-button mobile-toggle";
-  mobileToggle.title = "Emulate a mobile device";
-  mobileToggle.setAttribute("aria-label", mobileToggle.title);
+  titled(mobileToggle, "viewport.emulateMobile");
   mobileToggle.setAttribute("aria-pressed", "false");
   setIcon(mobileToggle, (svg) => {
     addPath(svg, "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z");
@@ -2136,13 +2599,15 @@ ${GUEST_UI_LOOK_CSS}`;
     input.type = "text";
     input.inputMode = "numeric";
     input.pattern = "[1-9][0-9]*";
-    input.title = `A whole number of pixels up to ${MAX_SIZE}`;
     input.required = true;
-    input.setAttribute("aria-label", label);
+    translated(() => {
+      input.title = t("viewport.pixels", { max: MAX_SIZE });
+      input.setAttribute("aria-label", t(label));
+    });
     return input;
   };
-  var widthInput = sizeInput("Viewport width");
-  var heightInput = sizeInput("Viewport height");
+  var widthInput = sizeInput("viewport.width");
+  var heightInput = sizeInput("viewport.height");
   heightInput.enterKeyHint = "done";
   var times = document.createElement("span");
   times.textContent = "\xD7";
@@ -2150,14 +2615,12 @@ ${GUEST_UI_LOOK_CSS}`;
   var applySize = document.createElement("button");
   applySize.type = "button";
   applySize.className = "toolbar-button";
-  applySize.title = "Apply this size";
-  applySize.setAttribute("aria-label", applySize.title);
+  titled(applySize, "viewport.apply");
   setIcon(applySize, (svg) => addPath(svg, "m5 12 5 5 9-10"));
   var cancelSize = document.createElement("button");
   cancelSize.type = "button";
   cancelSize.className = "toolbar-button";
-  cancelSize.title = "Cancel";
-  cancelSize.setAttribute("aria-label", cancelSize.title);
+  titled(cancelSize, "common.cancel");
   setIcon(cancelSize, (svg) => {
     addLine(svg, { x1: "6", y1: "6", x2: "18", y2: "18" });
     addLine(svg, { x1: "18", y1: "6", x2: "6", y2: "18" });
@@ -2181,44 +2644,48 @@ ${GUEST_UI_LOOK_CSS}`;
   consolePanel.id = "console";
   consolePanel.className = "console";
   consolePanel.hidden = true;
-  consolePanel.setAttribute("aria-label", "Page errors and warnings");
   var consoleHeader = document.createElement("p");
   consoleHeader.className = "console-header";
-  consoleHeader.textContent = "Errors and warnings since this page loaded. Browser inspector, under Extension pages, has the full console and network.";
   var consoleList = document.createElement("ol");
   consoleList.className = "console-list";
   consoleList.tabIndex = 0;
   consoleList.setAttribute("role", "log");
-  consoleList.setAttribute("aria-label", "Errors and warnings since this page loaded");
   consolePanel.append(consoleHeader, consoleList);
+  translated(() => {
+    consolePanel.setAttribute("aria-label", t("console.label"));
+    consoleHeader.textContent = t("console.header");
+    consoleList.setAttribute("aria-label", t("console.list"));
+  });
   var dialogMessage = document.createElement("span");
   dialogMessage.className = "dialog-message";
   var dialogInput = document.createElement("input");
   dialogInput.type = "text";
   dialogInput.className = "dialog-input";
   dialogInput.autocomplete = "off";
-  dialogInput.setAttribute("aria-label", "Answer");
+  translated(() => dialogInput.setAttribute("aria-label", t("dialog.answer")));
   var dialogButton = (label) => {
     const button2 = document.createElement("button");
     button2.type = "button";
     button2.className = "dialog-button";
-    button2.textContent = label;
+    translated(() => {
+      button2.textContent = t(label);
+    });
     return button2;
   };
-  var dialogCancel = dialogButton("Cancel");
-  var dialogAccept = dialogButton("OK");
+  var dialogCancel = dialogButton("common.cancel");
+  var dialogAccept = dialogButton("dialog.ok");
   var dialogRow = document.createElement("div");
   dialogRow.className = "row dialog-row";
   dialogRow.hidden = true;
   dialogRow.setAttribute("role", "alertdialog");
-  dialogRow.setAttribute("aria-label", "The page asks");
+  translated(() => dialogRow.setAttribute("aria-label", t("dialog.label")));
   dialogRow.append(dialogMessage, dialogInput, dialogCancel, dialogAccept);
   var shownDialog = null;
   var consoleSignature = "";
   var renderConsole = () => {
     root.classList.toggle("console-open", consoleOpen);
     consolePanel.hidden = !consoleOpen;
-    const signature = JSON.stringify(consoleEntries);
+    const signature = JSON.stringify([getLocale(), consoleEntries]);
     if (signature === consoleSignature) return;
     consoleSignature = signature;
     const atEnd = consoleList.scrollTop + consoleList.clientHeight >= consoleList.scrollHeight - 4;
@@ -2228,7 +2695,7 @@ ${GUEST_UI_LOOK_CSS}`;
       row.dataset.level = entry.level;
       const level = document.createElement("span");
       level.className = "console-level";
-      level.textContent = entry.level === "error" ? "Error" : "Warning";
+      level.textContent = t(entry.level === "error" ? "console.error" : "console.warning");
       const message = document.createElement("span");
       message.className = "console-message";
       message.textContent = entry.message;
@@ -2242,7 +2709,7 @@ ${GUEST_UI_LOOK_CSS}`;
     if (consoleEntries?.length === 0) {
       const empty = document.createElement("li");
       empty.className = "console-empty";
-      empty.textContent = "No errors or warnings since this page loaded.";
+      empty.textContent = t("console.empty");
       rows.push(empty);
     }
     consoleList.replaceChildren(...rows);
@@ -2260,19 +2727,18 @@ ${GUEST_UI_LOOK_CSS}`;
   var pageTabs = document.createElement("div");
   pageTabs.className = "page-tabs";
   pageTabs.setAttribute("role", "tablist");
-  pageTabs.setAttribute("aria-label", "Pages");
+  translated(() => pageTabs.setAttribute("aria-label", t("dock.pages")));
   var newTab = document.createElement("button");
   newTab.type = "button";
   newTab.className = "new-tab";
-  newTab.title = "New tab";
-  newTab.setAttribute("aria-label", "New tab");
+  titled(newTab, "dock.newTab");
   setIcon(newTab, (svg) => {
     addLine(svg, { x1: "12", y1: "5", x2: "12", y2: "19" });
     addLine(svg, { x1: "5", y1: "12", x2: "19", y2: "12" });
   });
   var pageLabel = (tab) => {
     if (tab.title) return tab.title;
-    if (tab.url === "about:blank") return "New tab";
+    if (tab.url === "about:blank") return t("dock.newTab");
     try {
       return new URL(tab.url).host || tab.url;
     } catch {
@@ -2284,7 +2750,7 @@ ${GUEST_UI_LOOK_CSS}`;
     newTab.hidden = !selected;
     newTab.disabled = disabled;
     const items = selected?.tabs ?? [];
-    const signature = JSON.stringify([items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
+    const signature = JSON.stringify([getLocale(), items.map((tab) => [tab.id, pageLabel(tab), tab.url, tab.active]), disabled]);
     if (signature === pageTabsSignature) return;
     pageTabsSignature = signature;
     const focused = pageTabs.contains(document.activeElement) ? document.activeElement : null;
@@ -2311,7 +2777,7 @@ ${tab.url}`;
       close.tabIndex = tab.active ? 0 : -1;
       close.dataset.id = tab.id;
       close.disabled = disabled;
-      close.title = `Close ${pageLabel(tab)}`;
+      close.title = t("dock.closeTab", { page: pageLabel(tab) });
       close.setAttribute("aria-label", close.title);
       setIcon(close, (svg) => {
         addLine(svg, { x1: "7", y1: "7", x2: "17", y2: "17" });
@@ -2332,7 +2798,9 @@ ${tab.url}`;
   var chatButton = document.createElement("button");
   chatButton.type = "button";
   chatButton.className = "chat-button";
-  chatButton.textContent = "Open for this chat";
+  translated(() => {
+    chatButton.textContent = t("dock.openForChat");
+  });
   chatButton.hidden = true;
   var divider = () => {
     const element = document.createElement("span");
@@ -2343,7 +2811,7 @@ ${tab.url}`;
   var viewportGroup = document.createElement("div");
   viewportGroup.className = "viewport-group";
   viewportGroup.setAttribute("role", "group");
-  viewportGroup.setAttribute("aria-label", "Viewport");
+  translated(() => viewportGroup.setAttribute("aria-label", t("viewport.group")));
   viewportGroup.append(mobileToggle, viewportSelect, rotate);
   var tabStrip = document.createElement("div");
   tabStrip.className = "row tab-strip";
@@ -2378,7 +2846,7 @@ ${tab.url}`;
   };
   var scopeLabel = (scope) => {
     const parts = String(scope.directory ?? "").split(/[\\/]/).filter(Boolean);
-    const directory = parts.at(-1) ?? "project";
+    const directory = parts.at(-1) ?? t("dock.project");
     const session = String(scope.sessionId ?? "unknown");
     return `${directory} \xB7 ${session.length > 12 ? `${session.slice(0, 12)}\u2026` : session}`;
   };
@@ -2401,7 +2869,7 @@ ${tab.url}`;
     const chat = currentChat();
     chatButton.hidden = !chat || Boolean(scopeForChat(chat));
     chatButton.disabled = requestPending || !usable;
-    if (chat) chatButton.title = `Open a browser for ${chat.title}`;
+    if (chat) chatButton.title = t("dock.openForChatTitle", { chat: chat.title });
     const options = scopes.map((scope) => [String(scope.id), scopeLabel(scope)]);
     const signature = JSON.stringify(options);
     if (signature !== scopeOptionsSignature) {
@@ -2422,13 +2890,13 @@ ${tab.url}`;
     selectCompatibility.disabled = disabled;
     const compatibilityEnabled = selected?.nativeSelectCompatibility === true;
     selectCompatibility.setAttribute("aria-pressed", String(compatibilityEnabled));
-    const compatibilityLabel = compatibilityEnabled ? "Disable visible native select menus" : "Show native select menus in the shared browser";
+    const compatibilityLabel = t(compatibilityEnabled ? "dock.selectMenusOn" : "dock.selectMenusOff");
     selectCompatibility.title = compatibilityLabel;
     selectCompatibility.setAttribute("aria-label", compatibilityLabel);
     const devtoolsOpen = selected?.devtools === true;
     devtoolsToggle.disabled = disabled;
     devtoolsToggle.setAttribute("aria-pressed", String(devtoolsOpen));
-    const devtoolsLabel = devtoolsOpen ? "Close Chrome DevTools and show the page" : "Open Chrome DevTools for this page";
+    const devtoolsLabel = t(devtoolsOpen ? "dock.devtoolsOpen" : "dock.devtoolsClosed");
     devtoolsToggle.title = devtoolsLabel;
     devtoolsToggle.setAttribute("aria-label", devtoolsLabel);
     const inControl = state?.viewerInControl === true && Boolean(selected);
@@ -2436,23 +2904,24 @@ ${tab.url}`;
     const typingOpen = document.activeElement === typingField;
     keyboardToggle.disabled = !inControl;
     keyboardToggle.setAttribute("aria-pressed", String(typingOpen));
-    const keyboardLabel = typingOpen ? "Hide the keyboard" : inControl ? "Type into the page with the keyboard" : "Tap a field in the page to take control, then type into it";
+    const keyboardLabel = t(typingOpen ? "dock.keyboardHide" : inControl ? "dock.keyboardType" : "dock.keyboardTakeControl");
     keyboardToggle.title = keyboardLabel;
     keyboardToggle.setAttribute("aria-label", keyboardLabel);
     const { errors = 0, warnings = 0 } = selected?.problems ?? {};
     problems.hidden = errors + warnings === 0 && !consoleOpen;
-    errorCount.textContent = errors || !warnings ? `\u2715 ${errors}` : "";
-    warningCount.textContent = warnings ? `\u26A0 ${warnings}` : "";
+    errorCount.textContent = errors || !warnings ? `\u2715 ${formatNumber(errors)}` : "";
+    warningCount.textContent = warnings ? `\u26A0 ${formatNumber(warnings)}` : "";
     problems.setAttribute("aria-expanded", String(consoleOpen));
-    const problemsLabel = `${errors} ${errors === 1 ? "error" : "errors"} and ${warnings} ${warnings === 1 ? "warning" : "warnings"} on this page. ${consoleOpen ? "Hide the list." : "Show them under the address bar."}`;
+    const problemsLabel = `${t("dock.problems", { errors, warnings })} ${t(consoleOpen ? "dock.problemsHide" : "dock.problemsShow")}`;
     problems.title = problemsLabel;
     problems.setAttribute("aria-label", problemsLabel);
     renderConsole();
     const dialog = selected?.dialog ?? null;
     dialogRow.hidden = !dialog;
     const dialogSignature = JSON.stringify(dialog);
+    const dialogText = dialog ? dialog.message || t("dialog.confirm") : "";
+    if (dialogMessage.textContent !== dialogText) dialogMessage.textContent = dialogText;
     if (dialog && dialogSignature !== shownDialog) {
-      dialogMessage.textContent = dialog.message || "The page asks you to confirm";
       dialogMessage.title = dialog.message;
       dialogInput.hidden = dialog.type !== "prompt";
       dialogInput.value = dialog.defaultPrompt;
@@ -2462,17 +2931,17 @@ ${tab.url}`;
     dialogAccept.disabled = dialogCancel.disabled = dialogInput.disabled = requestPending || !usable;
     const viewport = selected?.viewport ?? null;
     const choice = viewportChoice(viewport);
-    currentCustomOption.textContent = choice === "custom" ? `Custom ${viewport.width} \xD7 ${viewport.height}` : "";
+    currentCustomOption.textContent = choice === "custom" ? t("viewport.current", { width: pixels(viewport.width), height: pixels(viewport.height) }) : "";
     if (customSize.hidden) viewportSelect.value = choice === "custom" ? "current" : choice;
     viewportSelect.disabled = disabled || !viewport;
-    viewportSelect.title = viewport?.mode === "fixed" && viewport.source === "agent" ? "The agent chose this viewport. Pick another size to take it over." : "Viewport size";
+    viewportSelect.title = t(viewport?.mode === "fixed" && viewport.source === "agent" ? "viewport.agentChose" : "viewport.size");
     rotate.hidden = viewport?.mode !== "fixed";
     rotate.disabled = disabled;
     mobileToggle.disabled = disabled || !viewport;
     mobileToggle.setAttribute("aria-pressed", String(viewport?.mobile === true));
     let statusState = "ready";
     let statusMessage = "";
-    let statusTitle = "Click or type in the page to take control. Enter an address and press Enter to navigate.";
+    let statusTitle = t("status.ready");
     const notice = state?.notice ? `${scopeLabel(state.notice)}: ${state.notice.message}` : null;
     if (commandError || serviceError || notice || selected?.nativeSelectCompatibilityError) {
       statusState = "error";
@@ -2480,14 +2949,14 @@ ${tab.url}`;
       statusTitle = statusMessage;
     } else if (!selected) {
       statusState = "waiting";
-      statusMessage = currentChat() ? "Open this chat's browser or ask the agent to use openchamber_web" : "Ask the agent to open a page with openchamber_web";
-      statusTitle = "The browser starts with the agent's first browser action in a chat, or when you open it for the chat you are viewing.";
+      statusMessage = t(currentChat() ? "status.waitingForChat" : "status.waiting");
+      statusTitle = t("status.waitingTitle");
     } else if (state.controller === "user") {
       statusState = "user";
-      statusTitle = state.viewerInControl ? "You have control of the page, so this toolbar acts on it too." : "Another viewer has control of the page. The toolbar works again once they hand it back.";
+      statusTitle = t(state.viewerInControl ? "status.youControl" : "status.otherControls");
     } else if (!usable) {
       statusState = "agent";
-      statusTitle = "Waiting for the agent action to finish";
+      statusTitle = t("status.agent");
     }
     status.dataset.state = statusState;
     status.dataset.message = statusMessage ? "true" : "false";
@@ -2501,18 +2970,18 @@ ${tab.url}`;
     commandError = null;
     render();
     try {
-      const result = await host.serviceRequest({
+      const result = await host.serviceRequest(withLocale({
         method: "POST",
         path,
         body: JSON.stringify(payload)
-      });
+      }));
       if (result.status < 200 || result.status >= 300) {
-        throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+        throw new Error(errorFromBody(result.body) ?? t("dock.serviceStatus", { status: result.status }));
       }
       state = parseState(result.body);
       return true;
     } catch (error) {
-      commandError = error instanceof Error ? error.message : "Browser command failed";
+      commandError = error instanceof Error ? error.message : t("dock.commandFailed");
       return false;
     } finally {
       requestPending = false;
@@ -2523,9 +2992,9 @@ ${tab.url}`;
   var reportedViewer = null;
   var syncViewer = () => {
     const payload = JSON.stringify({ devicePixelRatio: window.devicePixelRatio || 1, ...viewerTheme ? { theme: viewerTheme } : {} });
-    if (payload === reportedViewer) return;
-    reportedViewer = payload;
-    void host.serviceRequest({ method: "POST", path: "/browser/viewer", body: payload }).then((result) => {
+    if (`${getLocale()} ${payload}` === reportedViewer) return;
+    reportedViewer = `${getLocale()} ${payload}`;
+    void host.serviceRequest(withLocale({ method: "POST", path: "/browser/viewer", body: payload })).then((result) => {
       if (result.status !== 200) reportedViewer = null;
     }, () => {
       reportedViewer = null;
@@ -2543,23 +3012,23 @@ ${tab.url}`;
     if (!copy || copy.id === lastCopyId) return;
     lastCopyId = copy.id;
     if (copy.text === null) {
-      void host.toast({ kind: "error", message: "This text is too long to copy from the shared browser." }).catch(() => {
+      void host.toast({ kind: "error", message: t("dock.copyTooLong") }).catch(() => {
       });
       return;
     }
     if (!copy.text) {
-      void host.toast({ kind: "info", message: "Select text on the page to copy it." }).catch(() => {
+      void host.toast({ kind: "info", message: t("dock.copySelectFirst") }).catch(() => {
       });
       return;
     }
-    void host.writeClipboard(copy.text).catch(() => host.toast({ kind: "info", message: "The copied text is ready.", copy: { text: copy.text } })).catch(() => {
+    void host.writeClipboard(copy.text).catch(() => host.toast({ kind: "info", message: t("dock.copyReady"), copy: { text: copy.text } })).catch(() => {
     });
   };
   var refresh = async () => {
     if (refreshPending || requestPending) return;
     refreshPending = true;
     try {
-      const result = await host.serviceRequest({ method: "GET", path: "/browser/state", ...consoleOpen ? { query: { problems: "1" } } : {} });
+      const result = await host.serviceRequest(withLocale({ method: "GET", path: "/browser/state", ...consoleOpen ? { query: { problems: "1" } } : {} }));
       if (result.status === 200) {
         state = parseState(result.body);
         if (consoleOpen && Array.isArray(state.consoleProblems)) consoleEntries = state.consoleProblems;
@@ -2570,7 +3039,7 @@ ${tab.url}`;
         render();
       }
     } catch (error) {
-      serviceError = error instanceof Error ? error.message : "Browser service unavailable";
+      serviceError = error instanceof Error ? error.message : t("dock.serviceUnavailable");
       render();
     } finally {
       refreshPending = false;
@@ -2739,11 +3208,11 @@ ${tab.url}`;
     render();
   };
   viewportSelect.addEventListener("change", () => {
-    const current = selectedViewport();
-    if (!current) return;
+    const current2 = selectedViewport();
+    if (!current2) return;
     if (viewportSelect.value === "custom") {
-      widthInput.value = String(current.width);
-      heightInput.value = String(current.height);
+      widthInput.value = String(current2.width);
+      heightInput.value = String(current2.height);
       omnibox.hidden = true;
       customSize.hidden = false;
       widthInput.focus();
@@ -2751,25 +3220,25 @@ ${tab.url}`;
       return;
     }
     const preset = VIEWPORT_PRESETS[viewportSelect.value];
-    setViewport(preset ? { mode: "fixed", width: preset.width, height: preset.height, mobile: preset.mobile } : { mode: "auto", mobile: current.mobile });
+    setViewport(preset ? { mode: "fixed", width: preset.width, height: preset.height, mobile: preset.mobile } : { mode: "auto", mobile: current2.mobile });
   });
   rotate.addEventListener("click", () => {
-    const current = selectedViewport();
-    if (current?.mode !== "fixed") return;
-    setViewport({ mode: "fixed", width: current.height, height: current.width, mobile: current.mobile });
+    const current2 = selectedViewport();
+    if (current2?.mode !== "fixed") return;
+    setViewport({ mode: "fixed", width: current2.height, height: current2.width, mobile: current2.mobile });
   });
   mobileToggle.addEventListener("click", () => {
-    const current = selectedViewport();
-    if (!current) return;
-    setViewport(current.mode === "fixed" ? { mode: "fixed", width: current.width, height: current.height, mobile: !current.mobile } : { mode: "auto", mobile: !current.mobile });
+    const current2 = selectedViewport();
+    if (!current2) return;
+    setViewport(current2.mode === "fixed" ? { mode: "fixed", width: current2.width, height: current2.height, mobile: !current2.mobile } : { mode: "auto", mobile: !current2.mobile });
   });
   var applyCustomSize = () => {
-    const current = selectedViewport();
+    const current2 = selectedViewport();
     for (const input of [widthInput, heightInput]) input.setCustomValidity(Number(input.value) > MAX_SIZE ? input.title : "");
-    if (!current || !customSize.reportValidity()) return;
+    if (!current2 || !customSize.reportValidity()) return;
     customSize.hidden = true;
     omnibox.hidden = false;
-    setViewport({ mode: "fixed", width: Number(widthInput.value), height: Number(heightInput.value), mobile: current.mobile });
+    setViewport({ mode: "fixed", width: Number(widthInput.value), height: Number(heightInput.value), mobile: current2.mobile });
   };
   applySize.addEventListener("click", applyCustomSize);
   cancelSize.addEventListener("click", closeCustomSize);
@@ -2789,14 +3258,14 @@ ${tab.url}`;
     if (!events.length) return;
     typing = typing.then(async () => {
       if (!state) return;
-      const result = await host.serviceRequest({
+      const result = await host.serviceRequest(withLocale({
         method: "POST",
         path: "/browser/type",
         body: JSON.stringify({ events, generation: state.generation })
-      });
-      if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? `Service returned ${result.status}`);
+      }));
+      if (result.status !== 204) throw new Error(errorFromBody(result.body) ?? t("dock.serviceStatus", { status: result.status }));
     }).catch((error) => {
-      commandError = error instanceof Error ? error.message : "Typing failed";
+      commandError = error instanceof Error ? error.message : t("dock.typingFailed");
       render();
     });
   };

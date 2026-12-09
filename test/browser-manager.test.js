@@ -473,6 +473,7 @@ test('discards a scope whose Chrome died and starts a fresh one on the next acti
   assert.ok(afterDeath.generation > generation);
   assert.equal(afterDeath.notice.sessionId, 'ses_one');
   assert.match(afterDeath.notice.message, /stopped unexpectedly/);
+  assert.match(manager.state({}, { locale: 'es' }).notice.message, /^Chrome se detuvo inesperadamente/);
   assert.deepEqual(first.calls.at(-1), ['close']);
 
   // When the same chat acts again, then a fresh runtime serves it and becomes visible.

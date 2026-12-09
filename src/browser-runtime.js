@@ -8,6 +8,7 @@ import { createDevTools } from './devtools.js';
 import { createInspector } from './inspector.js';
 import { networkGrants, originGrants } from './config.js';
 import { createNativeSelectCompatibility } from './native-select-compatibility.js';
+import { PhraseError } from './phrase.js';
 import { createPolicyProxy } from './policy-proxy.js';
 import { createSurface } from './surface.js';
 import { applyViewport, fitPanel, presetViewport, viewerScale } from './viewports.js';
@@ -94,7 +95,7 @@ export const createBrowserRuntime = ({
 
   const markDead = () => {
     if (closed || dead) return;
-    dead = new Error('Chrome for this chat stopped unexpectedly; retry the action to start a new browser');
+    dead = new PhraseError('error.chromeStopped');
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
   };
@@ -652,7 +653,7 @@ export const createBrowserRuntime = ({
     }
     if (name === 'tab-select' || name === 'tab-close') {
       const selected = tabs.get(parameters.tabId);
-      if (!selected) throw new Error('That tab is no longer open');
+      if (!selected) throw new PhraseError('error.tabGone');
       if (name === 'tab-select') {
         await activate(selected);
         return;
@@ -666,14 +667,14 @@ export const createBrowserRuntime = ({
     const send = (method, params) => page.cdp.sendSession(page.sessionId, method, params);
     if (name === 'navigate') {
       const url = new URL(parameters.url);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Open an absolute http(s) URL');
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new PhraseError('error.absoluteUrl');
       runtime.clearConsoleProblems();
       const result = await send('Page.navigate', { url: url.href });
-      if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
+      if (result.errorText) throw new PhraseError('error.navigationFailed', { reason: result.errorText });
     } else if (name === 'back' || name === 'forward') {
       const history = await send('Page.getNavigationHistory');
       const entry = history.entries?.[history.currentIndex + (name === 'back' ? -1 : 1)];
-      if (!entry) throw new Error(name === 'back' ? 'There is nothing to go back to' : 'There is nothing to go forward to');
+      if (!entry) throw new PhraseError(name === 'back' ? 'error.nothingBack' : 'error.nothingForward');
       await send('Page.navigateToHistoryEntry', { entryId: entry.id });
     } else if (name === 'reload') {
       runtime.clearConsoleProblems();
@@ -754,7 +755,7 @@ export const createBrowserRuntime = ({
 
   runtime.answerDialog = async (accept, promptText) => {
     const current = activeTab();
-    if (!current?.dialog) throw new Error('The page has no dialog open');
+    if (!current?.dialog) throw new PhraseError('error.noDialog');
     await answerDialog(current, accept, current.dialog.type === 'prompt' && accept ? promptText ?? '' : undefined);
   };
   runtime.surfaceFrame = (request) => surface.frame(request);

@@ -4,6 +4,9 @@ import { spawn as spawnProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { runCommand } from './dev-servers.js';
+import { formatNumber } from './i18n.ts';
+import { t } from './messages.ts';
+import { PhraseError } from './phrase.js';
 
 // Memory is sampled every 30 seconds, since `top` costs about half a second of
 // CPU, and at once when a browser opens or closes. The chart keeps half an hour.
@@ -19,9 +22,9 @@ const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` 
 // Row and control ids must match /^[a-z][a-z0-9-]{0,39}$/, and scope ids are JSON.
 const scopeKey = (id) => crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
 
-const formatBytes = (bytes) => (bytes >= 1024 ** 3
-  ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`);
+const formatBytes = (bytes, locale) => (bytes >= 1024 ** 3
+  ? `${formatNumber(bytes / 1024 ** 3, { minimumFractionDigits: 1, maximumFractionDigits: 1, locale })} GB`
+  : `${formatNumber(Math.max(1, Math.round(bytes / 1024 ** 2)), { locale })} MB`);
 
 const pageHost = (url) => {
   try {
@@ -103,7 +106,7 @@ export const createMemoryReader = ({ platform = process.platform, spawn = spawnP
 
 // The host sends the project directory but not the chat, so the rows are the
 // project's browsers. Memory is per browser only when there is more than one.
-export const statusView = (state, { directory = null, memory = null, history = [] } = {}) => {
+export const statusView = (state, { directory = null, memory = null, history = [], locale = 'en' } = {}) => {
   const rows = [];
   const scopes = state.scopes;
   const bytesOf = (scope) => memory?.get(scope.chromePid);
@@ -114,39 +117,41 @@ export const statusView = (state, { directory = null, memory = null, history = [
       id: 'chrome',
       label: 'Chrome',
       content: { kind: 'chart', values: history, unit: 'bytes', step: STEP_SECONDS },
-      value: formatBytes(total),
-      tooltip: `Memory of the server's Chrome for ${scopes.length === 1 ? 'one browser' : `${scopes.length} browsers`}, across all projects`,
+      value: formatBytes(total, locale),
+      tooltip: t('section.memory', { n: scopes.length }, locale),
     });
   }
   const own = directory ? scopes.filter((scope) => scope.directory === directory) : scopes;
   for (const scope of own) {
     const key = scopeKey(scope.id);
     const inControl = state.controller === 'user' && scope.selected;
-    const activity = scope.agentActive ? 'Agent working' : inControl ? 'You have control' : 'Idle';
+    const activity = t(scope.agentActive ? 'section.agentWorking' : inControl ? 'section.youControl' : 'section.idle', {}, locale);
     const { errors = 0, warnings = 0 } = scope.problems ?? {};
     const tabs = scope.tabs?.length ?? 0;
     const bytes = scopes.length > 1 ? bytesOf(scope) : undefined;
     rows.push({
       kind: 'line',
       id: `browser-${key}`,
-      label: clip(scope.title || pageHost(scope.url) || 'New tab', LABEL_MAX),
+      label: clip(scope.title || pageHost(scope.url) || t('dock.newTab', {}, locale), LABEL_MAX),
       dot: scope.agentActive ? 'warning' : inControl ? 'accent' : 'success',
-      value: bytes === undefined ? undefined : formatBytes(bytes),
+      value: bytes === undefined ? undefined : formatBytes(bytes, locale),
       valueTone: bytes === undefined ? undefined : 'muted',
-      badge: errors > 0 ? { label: `✕ ${errors}`, tone: 'error' } : warnings > 0 ? { label: `⚠ ${warnings}`, tone: 'warning' } : undefined,
+      badge: errors > 0
+        ? { label: `✕ ${formatNumber(errors, { locale })}`, tone: 'error' }
+        : warnings > 0 ? { label: `⚠ ${formatNumber(warnings, { locale })}`, tone: 'warning' } : undefined,
       tooltip: clip([
         activity,
         scope.url === 'about:blank' ? null : scope.url,
-        `${tabs} ${tabs === 1 ? 'tab' : 'tabs'}`,
-        `chat ${scope.sessionId}`,
+        t('section.tabs', { n: tabs }, locale),
+        t('section.chat', { id: scope.sessionId }, locale),
       ].filter(Boolean).join(' · '), TEXT_MAX),
       actions: [{
         kind: 'button',
         id: `close-${key}`,
-        label: 'Close',
+        label: t('section.close', {}, locale),
         variant: 'outline',
         // The host shows this in the button itself.
-        confirm: 'Close it?',
+        confirm: t('section.closeConfirm', {}, locale),
       }],
     });
   }
@@ -155,7 +160,7 @@ export const statusView = (state, { directory = null, memory = null, history = [
       kind: 'note',
       id: 'none',
       tone: 'muted',
-      text: `No browser ${directory ? 'in this project' : 'yet'}. The agent opens one with openchamber_web.`,
+      text: t(directory ? 'section.noneInProject' : 'section.noneYet', {}, locale),
     });
   }
   return { rows };
@@ -192,13 +197,13 @@ export const createStatusSection = ({ runtime, readMemory = createMemoryReader()
   };
 
   return {
-    async view(directory) {
+    async view(directory, locale) {
       await sample(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger));
-      return statusView(runtime.state(), { directory, memory, history });
+      return statusView(runtime.state(), { directory, memory, history, locale });
     },
     async act(id) {
       const scope = runtime.state().scopes.find((candidate) => id === `close-${scopeKey(candidate.id)}`);
-      if (!scope) throw new Error('This browser is already closed');
+      if (!scope) throw new PhraseError('error.alreadyClosed');
       await runtime.closeScope(scope.id);
     },
   };

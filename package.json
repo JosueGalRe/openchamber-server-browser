@@ -71,6 +71,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
     "test": "node --test test/*.test.js",
     "start": "node service/main.js",
     "check": "node --check service/main.js",
@@ -81,6 +82,7 @@
     "ws": "8.18.3"
   },
   "devDependencies": {
-    "esbuild": "0.28.0"
+    "esbuild": "0.28.0",
+    "typescript": "7.0.2"
   }
 }

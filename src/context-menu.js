@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { t } from './messages.ts';
 
 export const MENU_WORLD = 'openchamber-menu';
 export const MENU_BINDING = 'openchamberMenu';
@@ -200,13 +201,14 @@ export const createContextMenu = ({ navigationState, readSelection, onAction }) 
         token,
         binding: MENU_BINDING,
         theme: theme ?? DEFAULT_THEME,
+        // In the language of the viewer that last reported its theme.
         items: [
-          { action: 'back', label: 'Back', disabled: !canGoBack },
-          { action: 'forward', label: 'Forward', disabled: !canGoForward },
-          { action: 'reload', label: 'Reload' },
+          { action: 'back', label: t('nav.back', {}, theme?.locale), disabled: !canGoBack },
+          { action: 'forward', label: t('nav.forward', {}, theme?.locale), disabled: !canGoForward },
+          { action: 'reload', label: t('nav.reload', {}, theme?.locale) },
           { separator: true },
-          { action: 'copy', label: 'Copy' },
-          { action: 'paste', label: 'Paste', hint: 'Ctrl/Cmd+V', disabled: true },
+          { action: 'copy', label: t('menu.copy', {}, theme?.locale) },
+          { action: 'paste', label: t('menu.paste', {}, theme?.locale), hint: 'Ctrl/Cmd+V', disabled: true },
         ],
       });
       open = { page, contextId: current.contextId, token, selection: current.selection };

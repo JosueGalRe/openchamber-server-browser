@@ -132,6 +132,26 @@ test('keeps one browser\'s memory on the Chrome line and says when the project h
   assertValid(long);
 });
 
+test('speaks the language OpenChamber asks in, with its numbers and plurals', () => {
+  const state = {
+    controller: 'none',
+    scopes: [scope('ses_1', { chromePid: 10, url: 'about:blank', title: '', problems: { errors: 1200, warnings: 0 } }), scope('ses_2', { chromePid: 20 })],
+  };
+  const view = statusView(state, { directory: '/repo', memory: new Map([[10, 1536 * MIB], [20, 1000 * MIB]]), locale: 'es' });
+
+  assertValid(view);
+  const [chrome, blank] = view.rows;
+  assert.equal(chrome.value, '2,5 GB');
+  assert.equal(chrome.tooltip, 'Memoria del Chrome del servidor para 2 navegadores, en todos los proyectos');
+  assert.equal(blank.label, 'Pestaña nueva');
+  assert.equal(blank.value, '1,5 GB');
+  assert.deepEqual(blank.badge, { label: '✕ 1200', tone: 'error' });
+  assert.equal(blank.tooltip, 'Inactivo · 1 pestaña · chat ses_1');
+  assert.deepEqual(blank.actions[0], { ...blank.actions[0], label: 'Cerrar', confirm: '¿Cerrarlo?' });
+  assert.equal(view.rows[2].value, '1000 MB');
+  assert.equal(statusView({ controller: 'none', scopes: [] }, { locale: 'es' }).rows[0].text, 'Todavía no hay navegador. El agente abre uno con openchamber_web.');
+});
+
 test('samples memory every 30 seconds and when a browser opens, shared by every reader', async () => {
   let clock = 0;
   const reads = [];

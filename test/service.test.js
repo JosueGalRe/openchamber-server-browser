@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InspectorError } from '../src/inspector.js';
+import { PhraseError } from '../src/phrase.js';
 import { createService } from '../src/service.js';
 
 const TOKEN = 'test-service-token';
@@ -99,6 +100,9 @@ test('answers the Work Status section and closes the browser its button names', 
 
   const read = await fetch(status, { headers: authorization });
   const view = await read.json();
+  const spanishStatus = status.replace('locale=en', 'locale=es-SV');
+  const spanish = await (await fetch(spanishStatus, { headers: authorization })).json();
+  const goneInSpanish = await fetch(spanishStatus, { method: 'POST', headers: authorization, body: JSON.stringify({ id: 'close-0000000000000000' }) });
   const acted = await post({ id: view.rows[0].actions[0].id });
   const gone = await post({ id: 'close-0000000000000000' });
   const invalid = await post({});
@@ -110,6 +114,8 @@ test('answers the Work Status section and closes the browser its button names', 
   assert.deepEqual(fixture.runtime.calls, [['close-scope', '["/repo","ses_1"]']]);
   assert.equal(gone.status, 404);
   assert.match((await gone.json()).message, /already closed/);
+  assert.deepEqual(spanish.rows[0].actions[0], { ...view.rows[0].actions[0], label: 'Cerrar', confirm: '¿Cerrarlo?' });
+  assert.equal((await goneInSpanish.json()).message, 'Este navegador ya está cerrado');
   assert.equal(invalid.status, 400);
   assert.ok((await invalid.json()).message);
   assert.deepEqual(elsewhere.rows.map((row) => row.id), ['none']);
@@ -465,10 +471,38 @@ test('accepts the host theme for the page menu and rejects an unknown mode', asy
 
   const badMode = await post('/browser/viewer', { theme: { mode: 'sepia' } });
   const empty = await post('/browser/viewer', {});
-  const themed = await post('/browser/viewer', { theme: { mode: 'dark', elevated: '#101010' } });
+  const themed = await post('/browser/viewer?locale=es-SV', { theme: { mode: 'dark', elevated: '#101010' } });
 
   assert.deepEqual([badMode.status, empty.status, themed.status], [400, 400, 200]);
-  assert.deepEqual(fixture.runtime.calls, [['theme', { dark: true, properties: { '--menu-background': '#101010' } }]]);
+  assert.deepEqual(fixture.runtime.calls, [['theme', { dark: true, properties: { '--menu-background': '#101010' }, locale: 'es' }]]);
+});
+
+test('speaks the request\'s language to the dock and the inspector, and English to the agent', async (context) => {
+  const runtime = createRuntime();
+  runtime.back = async () => { throw new PhraseError('error.nothingBack'); };
+  runtime.perform = async () => { throw new PhraseError('error.scopeLimit', { max: 4 }); };
+  const fixture = await startFixture(runtime);
+  context.after(() => fixture.service.close());
+  const post = (path, body) => fetch(`${fixture.origin}${path}`, {
+    method: 'POST', headers: authorization, body: JSON.stringify(body),
+  });
+
+  const spanish = await post('/browser/back?locale=es-SV', { generation: 1 });
+  const english = await post('/browser/back', { generation: 1 });
+  const unknown = await post('/browser/back?locale=pt-BR', { generation: 1 });
+  const gone = await fetch(`${fixture.origin}/inspector/events?captureId=old&after=0&locale=es`, { headers: authorization });
+  const agent = await post('/browser-control?locale=es', {
+    requestId: 'browser-1', action: 'browser.back', parameters: {}, context: { directory: '/repo', sessionId: 'ses_1' },
+  });
+
+  assert.deepEqual(await spanish.json(), { ok: false, error: 'No hay nada a lo que volver' });
+  assert.deepEqual(await english.json(), { ok: false, error: 'There is nothing to go back to' });
+  assert.equal((await unknown.json()).error, 'There is nothing to go back to');
+  assert.deepEqual(await gone.json(), { ok: false, code: 'CAPTURE_GONE', error: 'Esta captura del inspector ya no está disponible' });
+  assert.deepEqual(await agent.json(), {
+    ok: false,
+    error: 'The browser scope limit (4) is in use by chats active in the last minute; try again shortly',
+  });
 });
 
 test('opens a chat scope for the dock only with a complete, bounded context', async (context) => {
