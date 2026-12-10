@@ -988,6 +988,8 @@ var t = createTranslate({
 		"console.error": "Error",
 		"console.warning": "Warning",
 		"console.empty": "No errors or warnings since this page loaded.",
+		"console.signIn": "{origin} asks for a username and password (HTTP authentication), and the browser has none for it.",
+		"console.signInRefused": "{origin} refused the username and password the browser had.",
 		"dialog.label": "The page asks",
 		"dialog.answer": "Answer",
 		"dialog.ok": "OK",
@@ -1178,6 +1180,8 @@ var t = createTranslate({
 		"console.error": "Error",
 		"console.warning": "Aviso",
 		"console.empty": "Ningún error ni aviso desde que cargó esta página.",
+		"console.signIn": "{origin} pide un usuario y una contraseña (autenticación HTTP), y el navegador no tiene ninguno para ese sitio.",
+		"console.signInRefused": "{origin} rechazó el usuario y la contraseña que tenía el navegador.",
 		"dialog.label": "La página pregunta",
 		"dialog.answer": "Respuesta",
 		"dialog.ok": "Aceptar",
@@ -1986,7 +1990,7 @@ var createBrowserManager = ({ createRuntime, maxScopes = DEFAULT_MAX_SCOPES, idl
 					message: t(notice.key, {}, locale)
 				} : null,
 				copy: selected()?.runtime.copyRequest ?? null,
-				...problems ? { consoleProblems: selected()?.runtime.consoleProblems?.() ?? [] } : {},
+				...problems ? { consoleProblems: selected()?.runtime.consoleProblems?.(void 0, locale) ?? [] } : {},
 				scopes: Array.from(scopes.values(), (entry) => ({
 					id: entry.id,
 					directory: entry.directory,
@@ -8634,11 +8638,16 @@ var createTab = (targetId, sessionId, openerId) => ({
 	lastActive: 0,
 	dialog: null
 });
-var problemsOf = (current) => current ? [...current.authNotice ? [{
-	level: "error",
-	message: current.authNotice.message,
-	source: "http-auth"
-}] : [], ...current.problems] : [];
+var problemsOf = (current, viewerLocale = null) => {
+	if (!current) return [];
+	const notice = current.authNotice;
+	const message = !notice ? null : viewerLocale ? t(notice.rejected ? "console.signInRefused" : "console.signIn", { origin: notice.origin }, viewerLocale) : notice.message;
+	return [...notice ? [{
+		level: "error",
+		message,
+		source: "http-auth"
+	}] : [], ...current.problems];
+};
 var isScopePage = (info, contextId) => info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
 var addProblem = (current, problem) => {
 	if (!problem.message) return;
@@ -8789,8 +8798,8 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 				warnings: problems.filter((problem) => problem.level === "warning").length
 			};
 		},
-		consoleProblems(targetId = activeTargetId) {
-			return problemsOf(tabs.get(targetId)).map((problem) => ({ ...problem }));
+		consoleProblems(targetId = activeTargetId, viewerLocale = null) {
+			return problemsOf(tabs.get(targetId), viewerLocale).map((problem) => ({ ...problem }));
 		},
 		clearConsoleProblems(targetId = activeTargetId) {
 			const current = tabs.get(targetId);
@@ -8999,6 +9008,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			const intake = basicAuth.challenge(origin);
 			current.authNotice = {
 				origin,
+				rejected,
 				refusal: true,
 				message: authNoticeText({
 					origin: intake?.origin ?? origin,

@@ -802,13 +802,14 @@ test("lists the visible tab's errors and warnings only for a dock whose console 
   const manager = createBrowserManager({ createRuntime: factory });
   assert.deepEqual(manager.state({}, { problems: true }).consoleProblems, []);
   await manager.perform("browser.snapshot", {}, undefined, context("/repo", "ses_one"));
-  runtimes.get("ses_one").consoleProblems = () => [
-    { level: "error", message: "boom", source: "console" },
+  runtimes.get("ses_one").consoleProblems = (targetId, viewerLocale) => [
+    { level: "error", message: `boom ${targetId} ${viewerLocale}`, source: "console" },
   ];
 
-  // When a dock asks with its console open, then the list comes along; otherwise it stays out of the poll.
-  assert.deepEqual(manager.state({}, { problems: true }).consoleProblems, [
-    { level: "error", message: "boom", source: "console" },
+  // When a dock asks with its console open, then the visible tab's list comes along, for its
+  // locale; otherwise it stays out of the poll.
+  assert.deepEqual(manager.state({}, { problems: true, locale: "es" }).consoleProblems, [
+    { level: "error", message: "boom undefined es", source: "console" },
   ]);
   assert.equal("consoleProblems" in manager.state(), false);
 });

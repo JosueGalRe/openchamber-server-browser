@@ -62,6 +62,9 @@ export const en = {
   "console.error": "Error",
   "console.warning": "Warning",
   "console.empty": "No errors or warnings since this page loaded.",
+  "console.signIn":
+    "{origin} asks for a username and password (HTTP authentication), and the browser has none for it.",
+  "console.signInRefused": "{origin} refused the username and password the browser had.",
 
   "dialog.label": "The page asks",
   "dialog.answer": "Answer",

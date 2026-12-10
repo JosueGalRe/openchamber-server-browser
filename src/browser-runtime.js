@@ -11,6 +11,7 @@ import { networkGrants, originGrants } from "./config.js";
 import { createNativeSelectCompatibility } from "./native-select-compatibility.js";
 import { PhraseError } from "./phrase.js";
 import { createPolicyProxy } from "./policy-proxy.js";
+import { t } from "./messages.ts";
 import { createSurface } from "./surface.js";
 import { applyViewport, fitPanel, presetViewport, viewerScale } from "./viewports.js";
 
@@ -46,16 +47,25 @@ const createTab = (targetId, sessionId, openerId) => ({
   dialog: null,
 });
 
-// The sign-in notice leads, and survives the navigation to the refusal page.
-const problemsOf = (current) =>
-  current
-    ? [
-        ...(current.authNotice
-          ? [{ level: "error", message: current.authNotice.message, source: "http-auth" }]
-          : []),
-        ...current.problems,
-      ]
-    : [];
+// The sign-in notice leads. The agent reads how to get the credentials; the
+// dock's console, in the viewer's locale, only what the site asked.
+const problemsOf = (current, viewerLocale = null) => {
+  if (!current) return [];
+  const notice = current.authNotice;
+  const message = !notice
+    ? null
+    : viewerLocale
+      ? t(
+          notice.rejected ? "console.signInRefused" : "console.signIn",
+          { origin: notice.origin },
+          viewerLocale,
+        )
+      : notice.message;
+  return [
+    ...(notice ? [{ level: "error", message, source: "http-auth" }] : []),
+    ...current.problems,
+  ];
+};
 
 const isScopePage = (info, contextId) =>
   info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
@@ -226,8 +236,9 @@ export const createBrowserRuntime = ({
         warnings: problems.filter((problem) => problem.level === "warning").length,
       };
     },
-    consoleProblems(targetId = activeTargetId) {
-      return problemsOf(tabs.get(targetId)).map((problem) => ({ ...problem }));
+    // With viewerLocale, for the dock's console rather than the agent.
+    consoleProblems(targetId = activeTargetId, viewerLocale = null) {
+      return problemsOf(tabs.get(targetId), viewerLocale).map((problem) => ({ ...problem }));
     },
     clearConsoleProblems(targetId = activeTargetId) {
       const current = tabs.get(targetId);
@@ -483,6 +494,7 @@ export const createBrowserRuntime = ({
       const intake = basicAuth.challenge(origin);
       current.authNotice = {
         origin,
+        rejected,
         // The refusal page commits next, and the notice stays with it.
         refusal: true,
         message: authNoticeText({

@@ -361,6 +361,10 @@ test(
     });
     assert.equal(refused.title, "Denied");
     assert.match(refused.consoleProblems?.[0]?.message ?? "", /refused/);
+    assert.equal(
+      runtime.consoleProblems(denied.tabId, "en")[0].message,
+      `${origin} refused the username and password the browser had.`,
+    );
     assert.equal(scope.lookup(origin), null, "refused credentials are forgotten");
 
     store.accept(intakeId(), { origin, username: "ada", password: "pw" });
@@ -475,6 +479,15 @@ test(
     const denied = await runtime.perform("browser.open", { url: `${origin}/` });
     assert.equal(signIn(denied).length, 1);
     const tabId = denied.tabId;
+    assert.deepEqual(
+      runtime.consoleProblems(tabId, "es")[0],
+      {
+        level: "error",
+        message: `${origin} pide un usuario y una contraseña (autenticación HTTP), y el navegador no tiene ninguno para ese sitio.`,
+        source: "http-auth",
+      },
+      "the dock's console says what the site asked, in the viewer's language, without the agent's instructions",
+    );
     const opened = await runtime.perform("browser.open", { url: `${origin}/public`, tabId });
     assert.equal(opened.title, "Public");
     assert.deepEqual(signIn(await runtime.perform("browser.snapshot", { tabId })), []);

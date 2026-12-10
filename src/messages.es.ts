@@ -64,6 +64,9 @@ export const es: Record<keyof typeof en, string> = {
   "console.error": "Error",
   "console.warning": "Aviso",
   "console.empty": "Ningún error ni aviso desde que cargó esta página.",
+  "console.signIn":
+    "{origin} pide un usuario y una contraseña (autenticación HTTP), y el navegador no tiene ninguno para ese sitio.",
+  "console.signInRefused": "{origin} rechazó el usuario y la contraseña que tenía el navegador.",
 
   "dialog.label": "La página pregunta",
   "dialog.answer": "Respuesta",

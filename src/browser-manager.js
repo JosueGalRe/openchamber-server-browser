@@ -306,7 +306,9 @@ export const createBrowserManager = ({
           : null,
         copy: selected()?.runtime.copyRequest ?? null,
         // The visible tab's errors and warnings, only for a dock whose console is open.
-        ...(problems ? { consoleProblems: selected()?.runtime.consoleProblems?.() ?? [] } : {}),
+        ...(problems
+          ? { consoleProblems: selected()?.runtime.consoleProblems?.(undefined, locale) ?? [] }
+          : {}),
         scopes: Array.from(scopes.values(), (entry) => ({
           id: entry.id,
           directory: entry.directory,
