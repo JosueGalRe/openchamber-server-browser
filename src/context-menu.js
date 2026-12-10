@@ -1,30 +1,32 @@
-import crypto from 'node:crypto';
-import { t } from './messages.ts';
+import crypto from "node:crypto";
+import { t } from "./messages.ts";
 
-export const MENU_WORLD = 'openchamber-menu';
-export const MENU_BINDING = 'openchamberMenu';
+export const MENU_WORLD = "openchamber-menu";
+export const MENU_BINDING = "openchamberMenu";
 
 const THEME_PROPERTIES = Object.freeze({
-  elevated: '--menu-background',
-  elevatedForeground: '--menu-foreground',
-  border: '--menu-border',
-  hover: '--menu-hover',
-  muted: '--menu-muted',
-  font: '--menu-font',
-  radius: '--menu-radius',
+  elevated: "--menu-background",
+  elevatedForeground: "--menu-foreground",
+  border: "--menu-border",
+  hover: "--menu-hover",
+  muted: "--menu-muted",
+  font: "--menu-font",
+  radius: "--menu-radius",
 });
 
 // Maps the host theme tokens the dock reports onto the menu's custom
 // properties. Values are set with setProperty; an unusable token falls back
 // to the menu's own default rather than rejecting the theme.
 export const readMenuTheme = (value) => {
-  if (!value || typeof value !== 'object' || (value.mode !== 'light' && value.mode !== 'dark')) return null;
+  if (!value || typeof value !== "object" || (value.mode !== "light" && value.mode !== "dark"))
+    return null;
   const properties = {};
   for (const [token, property] of Object.entries(THEME_PROPERTIES)) {
     const declared = value[token];
-    if (typeof declared === 'string' && declared.length <= 200 && !/[;{}<>\\]/.test(declared)) properties[property] = declared;
+    if (typeof declared === "string" && declared.length <= 200 && !/[;{}<>\\]/.test(declared))
+      properties[property] = declared;
   }
-  return { dark: value.mode === 'dark', properties };
+  return { dark: value.mode === "dark", properties };
 };
 
 // The functions below run in the page's isolated world, not in the service.
@@ -36,10 +38,10 @@ function observeContextMenu() {
   const listener = (event) => {
     if (!state.event && event.isTrusted && event.button === 2) state.event = event;
   };
-  addEventListener('contextmenu', listener, true);
+  addEventListener("contextmenu", listener, true);
   const timer = setTimeout(() => state.dispose?.(), 5000);
   state.dispose = () => {
-    removeEventListener('contextmenu', listener, true);
+    removeEventListener("contextmenu", listener, true);
     clearTimeout(timer);
     state.dispose = null;
   };
@@ -58,39 +60,43 @@ function openContextMenu({ x, y, token, binding, theme, items }) {
   const state = (globalThis.__openchamberMenu ??= {});
   state.close?.();
   const report = globalThis[binding];
-  const host = document.createElement('openchamber-menu');
-  host.setAttribute('style', 'all: initial; position: fixed; inset: 0; z-index: 2147483647; display: block;');
-  for (const [property, value] of Object.entries(theme.properties)) host.style.setProperty(property, value);
-  const root = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
+  const host = document.createElement("openchamber-menu");
+  host.setAttribute(
+    "style",
+    "all: initial; position: fixed; inset: 0; z-index: 2147483647; display: block;",
+  );
+  for (const [property, value] of Object.entries(theme.properties))
+    host.style.setProperty(property, value);
+  const root = host.attachShadow({ mode: "closed" });
+  const style = document.createElement("style");
   style.textContent = [
-    `:host { color-scheme: ${theme.dark ? 'dark' : 'light'}; }`,
-    '.menu { position: fixed; box-sizing: border-box; min-width: 180px; padding: 4px; border: 1px solid var(--menu-border, #8886);'
-      + ' border-radius: var(--menu-radius, 8px); background: var(--menu-background, Canvas); color: var(--menu-foreground, CanvasText);'
-      + ' font: 13px var(--menu-font, system-ui, sans-serif); box-shadow: 0 8px 24px #0004; }',
-    'button { display: flex; box-sizing: border-box; width: 100%; height: 28px; align-items: center; justify-content: space-between;'
-      + ' gap: 24px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; }',
-    'button:hover:not(:disabled) { background: var(--menu-hover, #8883); }',
-    'button:disabled, span { color: var(--menu-muted, GrayText); }',
-    'hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--menu-border, #8886); }',
-    '.backdrop { position: fixed; inset: 0; }',
-  ].join('\n');
-  const menu = document.createElement('div');
-  menu.className = 'menu';
-  menu.setAttribute('role', 'menu');
+    `:host { color-scheme: ${theme.dark ? "dark" : "light"}; }`,
+    ".menu { position: fixed; box-sizing: border-box; min-width: 180px; padding: 4px; border: 1px solid var(--menu-border, #8886);" +
+      " border-radius: var(--menu-radius, 8px); background: var(--menu-background, Canvas); color: var(--menu-foreground, CanvasText);" +
+      " font: 13px var(--menu-font, system-ui, sans-serif); box-shadow: 0 8px 24px #0004; }",
+    "button { display: flex; box-sizing: border-box; width: 100%; height: 28px; align-items: center; justify-content: space-between;" +
+      " gap: 24px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; }",
+    "button:hover:not(:disabled) { background: var(--menu-hover, #8883); }",
+    "button:disabled, span { color: var(--menu-muted, GrayText); }",
+    "hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--menu-border, #8886); }",
+    ".backdrop { position: fixed; inset: 0; }",
+  ].join("\n");
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  menu.setAttribute("role", "menu");
   for (const item of items) {
     if (item.separator) {
-      menu.append(document.createElement('hr'));
+      menu.append(document.createElement("hr"));
       continue;
     }
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('role', 'menuitem');
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "menuitem");
     button.dataset.action = item.action;
     button.disabled = item.disabled === true;
     button.append(item.label);
     if (item.hint) {
-      const hint = document.createElement('span');
+      const hint = document.createElement("span");
       hint.textContent = item.hint;
       button.append(hint);
     }
@@ -98,8 +104,8 @@ function openContextMenu({ x, y, token, binding, theme, items }) {
   }
   // Clicks on the host itself would not pass through this shadow root, so a
   // backdrop inside it takes every click outside the menu.
-  const backdrop = document.createElement('div');
-  backdrop.className = 'backdrop';
+  const backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
   root.append(style, backdrop, menu);
   const choose = (action) => {
     state.close?.();
@@ -109,26 +115,35 @@ function openContextMenu({ x, y, token, binding, theme, items }) {
   // an outside click on the menu, and propagation stops here so the page's
   // bubbling listeners do not see it either. Pressing inside the menu must
   // not move the page's focus or selection.
-  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'dblclick', 'wheel']) {
+  for (const type of [
+    "pointerdown",
+    "pointerup",
+    "mousedown",
+    "mouseup",
+    "click",
+    "auxclick",
+    "dblclick",
+    "wheel",
+  ]) {
     root.addEventListener(type, (event) => {
       event.stopPropagation();
-      if (type === 'mousedown') event.preventDefault();
+      if (type === "mousedown") event.preventDefault();
     });
   }
-  root.addEventListener('click', (event) => {
+  root.addEventListener("click", (event) => {
     if (!event.isTrusted) return;
-    const item = event.target.closest('button[data-action]');
+    const item = event.target.closest("button[data-action]");
     if (item?.disabled) return;
-    choose(item ? item.dataset.action : 'dismiss');
+    choose(item ? item.dataset.action : "dismiss");
   });
-  root.addEventListener('contextmenu', (event) => {
+  root.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.isTrusted) choose('dismiss');
+    if (event.isTrusted) choose("dismiss");
   });
   document.documentElement.append(host);
   try {
-    host.popover = 'manual';
+    host.popover = "manual";
     host.showPopover();
   } catch {}
   const bounds = menu.getBoundingClientRect();
@@ -144,12 +159,13 @@ function closeContextMenu() {
   globalThis.__openchamberMenu?.close?.();
 }
 
-const call = (page, contextId, fn, argument) => page.cdp.sendSession(page.sessionId, 'Runtime.callFunctionOn', {
-  functionDeclaration: fn.toString(),
-  executionContextId: contextId,
-  arguments: argument === undefined ? [] : [{ value: argument }],
-  returnByValue: true,
-});
+const call = (page, contextId, fn, argument) =>
+  page.cdp.sendSession(page.sessionId, "Runtime.callFunctionOn", {
+    functionDeclaration: fn.toString(),
+    executionContextId: contextId,
+    arguments: argument === undefined ? [] : [{ value: argument }],
+    returnByValue: true,
+  });
 
 const DEFAULT_THEME = Object.freeze({ dark: false, properties: {} });
 
@@ -179,8 +195,8 @@ export const createContextMenu = ({ navigationState, readSelection, onAction }) 
     async observe(page) {
       await close();
       // The selection a right click acts on is the one before the click.
-      const selection = await readSelection().catch(() => '');
-      const world = await page.cdp.sendSession(page.sessionId, 'Page.createIsolatedWorld', {
+      const selection = await readSelection().catch(() => "");
+      const world = await page.cdp.sendSession(page.sessionId, "Page.createIsolatedWorld", {
         frameId: page.targetId,
         worldName: MENU_WORLD,
       });
@@ -203,18 +219,32 @@ export const createContextMenu = ({ navigationState, readSelection, onAction }) 
         theme: theme ?? DEFAULT_THEME,
         // In the language of the viewer that last reported its theme.
         items: [
-          { action: 'back', label: t('nav.back', {}, theme?.locale), disabled: !canGoBack },
-          { action: 'forward', label: t('nav.forward', {}, theme?.locale), disabled: !canGoForward },
-          { action: 'reload', label: t('nav.reload', {}, theme?.locale) },
+          { action: "back", label: t("nav.back", {}, theme?.locale), disabled: !canGoBack },
+          {
+            action: "forward",
+            label: t("nav.forward", {}, theme?.locale),
+            disabled: !canGoForward,
+          },
+          { action: "reload", label: t("nav.reload", {}, theme?.locale) },
           { separator: true },
-          { action: 'copy', label: t('menu.copy', {}, theme?.locale) },
-          { action: 'paste', label: t('menu.paste', {}, theme?.locale), hint: 'Ctrl/Cmd+V', disabled: true },
+          { action: "copy", label: t("menu.copy", {}, theme?.locale) },
+          {
+            action: "paste",
+            label: t("menu.paste", {}, theme?.locale),
+            hint: "Ctrl/Cmd+V",
+            disabled: true,
+          },
         ],
       });
       open = { page, contextId: current.contextId, token, selection: current.selection };
     },
     handleBinding(sessionId, params) {
-      if (!open || open.page.sessionId !== sessionId || params.executionContextId !== open.contextId) return;
+      if (
+        !open ||
+        open.page.sessionId !== sessionId ||
+        params.executionContextId !== open.contextId
+      )
+        return;
       let choice;
       try {
         choice = JSON.parse(params.payload);
@@ -224,7 +254,7 @@ export const createContextMenu = ({ navigationState, readSelection, onAction }) 
       if (choice?.token !== open.token) return;
       const { selection } = open;
       open = null;
-      if (typeof choice.action === 'string') onAction(choice.action, selection);
+      if (typeof choice.action === "string") onAction(choice.action, selection);
     },
   };
 };

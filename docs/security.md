@@ -26,11 +26,13 @@ The visible scope is one selection shared by every viewer. It is a convenience v
 DevTools never get raw access to Chrome. The frontend runs in a browser context of its own and reaches the inspected tab only through a relay in the service.
 
 **The relay:**
+
 - listens on a random loopback port;
 - accepts only the frontend's `devtools://devtools` origin, with a 32-byte token that is new each time DevTools open;
 - caps messages and buffering at 64 MiB.
 
 **The relay's policy:**
+
 - **Passes:** the page's own protocol domains and the targets the page owns.
 - **Refuses:**
   - the `Browser` domain, other targets, and stream handles it did not hand out;
@@ -39,6 +41,7 @@ DevTools never get raw access to Chrome. The frontend runs in a browser context 
 - **Binds:** cookie commands to the scope's context.
 
 **The frontend itself:**
+
 - its own traffic goes through the scope's egress policy, apart from the relay port;
 - pages it tries to open are closed;
 - what it copies goes to the service, which hands it to the viewer's clipboard instead of the server's.

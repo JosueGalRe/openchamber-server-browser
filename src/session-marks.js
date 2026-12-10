@@ -1,4 +1,8 @@
-const MARK = Object.freeze({ icon: 'computer', tone: 'info', text: 'A browser is open for this chat' });
+const MARK = Object.freeze({
+  icon: "computer",
+  tone: "info",
+  text: "A browser is open for this chat",
+});
 // A host before 2.7.1 refuses the call it does not know, and one that never
 // approved marks refuses it too; neither changes while this process runs.
 const REFUSED = new Set([400, 403, 404]);
@@ -13,7 +17,8 @@ export const createSessionMarks = ({ host }) => {
 
   const reconcile = async () => {
     while (!refused) {
-      const sessionId = [...wanted].find((id) => !marked.has(id)) ?? [...marked].find((id) => !wanted.has(id));
+      const sessionId =
+        [...wanted].find((id) => !marked.has(id)) ?? [...marked].find((id) => !wanted.has(id));
       if (!sessionId) return;
       const add = wanted.has(sessionId);
       try {

@@ -68,13 +68,15 @@ export const en = {
   "dialog.ok": "OK",
   "dialog.confirm": "The page asks you to confirm",
 
-  "status.ready": "Click or type in the page to take control. Enter an address and press Enter to navigate.",
+  "status.ready":
+    "Click or type in the page to take control. Enter an address and press Enter to navigate.",
   "status.waitingForChat": "Open this chat's browser or ask the agent to use openchamber_web",
   "status.waiting": "Ask the agent to open a page with openchamber_web",
   "status.waitingTitle":
     "The browser starts with the agent's first browser action in a chat, or when you open it for the chat you are viewing.",
   "status.youControl": "You have control of the page, so this toolbar acts on it too.",
-  "status.otherControls": "Another viewer has control of the page. The toolbar works again once they hand it back.",
+  "status.otherControls":
+    "Another viewer has control of the page. The toolbar works again once they hand it back.",
   "status.agent": "Waiting for the agent action to finish",
 
   "inspector.title": "Browser inspector",
@@ -156,14 +158,16 @@ export const en = {
   "inspector.serviceStatus": "The browser service answered {status}",
 
   "inspectorError.unavailable": "The inspector needs an open browser tab",
-  "inspectorError.invalidRequest": "The inspector request is invalid or another request is still running",
+  "inspectorError.invalidRequest":
+    "The inspector request is invalid or another request is still running",
   "inspectorError.captureGone": "This inspector capture is no longer available",
   "inspectorError.evaluationFailed": "Could not run JavaScript in this page",
   "inspectorError.evaluationTimeout": "JavaScript evaluation exceeded the time limit",
   "inspectorError.requestGone": "This captured request is no longer available",
   "inspectorError.requestFailed": "Could not read the captured request",
   "inspectorError.captureFailed": "Could not start the browser inspector",
-  "inspectorError.agentActive": "The agent is using the browser; run JavaScript once its action finishes",
+  "inspectorError.agentActive":
+    "The agent is using the browser; run JavaScript once its action finishes",
 
   "section.memory":
     "Memory of the server's Chrome for {n, plural, one {one browser} other {# browsers}}, across all projects",
@@ -180,12 +184,14 @@ export const en = {
   "menu.copy": "Copy",
   "menu.paste": "Paste",
 
-  "notice.chromeStopped": "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
+  "notice.chromeStopped":
+    "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
 
   "error.dockLocked":
     "Dock controls are available only while the shared surface is idle or to the viewer in control",
   "error.viewChanged": "The browser view changed before the dock command ran",
-  "error.dialogOpen": "The page is waiting for an answer to its dialog; answer it in the panel first",
+  "error.dialogOpen":
+    "The page is waiting for an answer to its dialog; answer it in the panel first",
   "error.noScope": "No browser scope is available yet",
   "error.scopeGone": "The selected browser scope no longer exists",
   "error.scopeLimit":
@@ -198,7 +204,8 @@ export const en = {
   "error.nothingBack": "There is nothing to go back to",
   "error.nothingForward": "There is nothing to go forward to",
   "error.noDialog": "The page has no dialog open",
-  "error.chromeStopped": "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
+  "error.chromeStopped":
+    "Chrome for this chat stopped unexpectedly; retry the action to start a new browser",
   "error.chromeSandbox":
     'Chrome could not start its sandbox. If the service runs in a container or as root, set "noSandbox": true in config.json and restart the extension',
   "error.cancelled": "Browser action was cancelled",

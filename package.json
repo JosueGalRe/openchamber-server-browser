@@ -3,9 +3,25 @@
   "version": "0.12.0",
   "private": true,
   "description": "Server-owned Chrome browser provider and shared surface for OpenChamber",
-  "type": "module",
   "license": "MIT",
   "repository": "github:JosueGalRe/openchamber-server-browser",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "node --test test/*.test.js",
+    "start": "node service/main.js",
+    "check": "node --check service/main.js",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@openchamber/sdk": "2.8.2",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.0",
+    "typescript": "7.0.2"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -70,21 +86,5 @@
         }
       }
     }
-  },
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc -p .",
-    "test": "node --test test/*.test.js",
-    "start": "node service/main.js",
-    "check": "node --check service/main.js",
-    "package": "node scripts/package.mjs"
-  },
-  "dependencies": {
-    "@openchamber/sdk": "2.8.2",
-    "ws": "8.18.3"
-  },
-  "devDependencies": {
-    "esbuild": "0.28.0",
-    "typescript": "7.0.2"
   }
 }

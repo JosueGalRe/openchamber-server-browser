@@ -1,19 +1,23 @@
-import crypto from 'node:crypto';
-import { GUEST_CLIPBOARD_TEXT_MAX } from '@openchamber/sdk';
-import { createBrowserActions } from './browser-actions.js';
-import { connectCdp } from './cdp-client.js';
-import { createChromeProcess } from './chrome-process.js';
-import { MENU_BINDING, MENU_WORLD, createContextMenu } from './context-menu.js';
-import { createDevTools } from './devtools.js';
-import { createInspector } from './inspector.js';
-import { networkGrants, originGrants } from './config.js';
-import { createNativeSelectCompatibility } from './native-select-compatibility.js';
-import { PhraseError } from './phrase.js';
-import { createPolicyProxy } from './policy-proxy.js';
-import { createSurface } from './surface.js';
-import { applyViewport, fitPanel, presetViewport, viewerScale } from './viewports.js';
+import crypto from "node:crypto";
+import { GUEST_CLIPBOARD_TEXT_MAX } from "@openchamber/sdk";
+import { createBrowserActions } from "./browser-actions.js";
+import { connectCdp } from "./cdp-client.js";
+import { createChromeProcess } from "./chrome-process.js";
+import { MENU_BINDING, MENU_WORLD, createContextMenu } from "./context-menu.js";
+import { createDevTools } from "./devtools.js";
+import { createInspector } from "./inspector.js";
+import { networkGrants, originGrants } from "./config.js";
+import { createNativeSelectCompatibility } from "./native-select-compatibility.js";
+import { PhraseError } from "./phrase.js";
+import { createPolicyProxy } from "./policy-proxy.js";
+import { createSurface } from "./surface.js";
+import { applyViewport, fitPanel, presetViewport, viewerScale } from "./viewports.js";
 
-const boundedText = (value, maximum = 1_000) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maximum);
+const boundedText = (value, maximum = 1_000) =>
+  String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maximum);
 
 const createTab = (targetId, sessionId, openerId) => ({
   targetId,
@@ -21,8 +25,8 @@ const createTab = (targetId, sessionId, openerId) => ({
   openerId,
   // A page target's main frame shares the target's id.
   mainFrameId: targetId,
-  url: 'about:blank',
-  title: '',
+  url: "about:blank",
+  title: "",
   isLoading: false,
   canGoBack: false,
   canGoForward: false,
@@ -36,9 +40,8 @@ const createTab = (targetId, sessionId, openerId) => ({
   dialog: null,
 });
 
-const isScopePage = (info, contextId) => info?.type === 'page'
-  && info.browserContextId === contextId
-  && info.subtype !== 'prerender';
+const isScopePage = (info, contextId) =>
+  info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
 
 export const createBrowserRuntime = ({
   chromePath = null,
@@ -81,7 +84,7 @@ export const createBrowserRuntime = ({
   const deathListeners = new Set();
   // 'auto' follows the viewer's panel; 'fixed' keeps a chosen size. The source
   // says who chose it, so an agent's size is not replaced by a panel resize.
-  let viewportConfig = { mode: 'auto', source: 'viewer', mobile: false, fixed: null, panel: null };
+  let viewportConfig = { mode: "auto", source: "viewer", mobile: false, fixed: null, panel: null };
   // Pages render at the viewer's pixel ratio once the headless screen has it.
   let requestedScale = 1;
   let scale = 1;
@@ -89,16 +92,27 @@ export const createBrowserRuntime = ({
   let primaryScreen = null;
 
   const effectiveViewport = () => {
-    const size = viewportConfig.mode === 'fixed'
-      ? viewportConfig.fixed
-      : viewportConfig.panel ? fitPanel(viewportConfig.panel) : presetViewport('desktop');
-    return { width: size.width, height: size.height, mobile: viewportConfig.mobile, deviceScaleFactor: scale };
+    const size =
+      viewportConfig.mode === "fixed"
+        ? viewportConfig.fixed
+        : viewportConfig.panel
+          ? fitPanel(viewportConfig.panel)
+          : presetViewport("desktop");
+    return {
+      width: size.width,
+      height: size.height,
+      mobile: viewportConfig.mobile,
+      deviceScaleFactor: scale,
+    };
   };
-  const devtoolsSize = () => ({ ...(viewportConfig.panel ?? presetViewport('desktop')), deviceScaleFactor: scale });
+  const devtoolsSize = () => ({
+    ...(viewportConfig.panel ?? presetViewport("desktop")),
+    deviceScaleFactor: scale,
+  });
 
   const markDead = () => {
     if (closed || dead) return;
-    dead = new PhraseError('error.chromeStopped');
+    dead = new PhraseError("error.chromeStopped");
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
   };
@@ -114,16 +128,16 @@ export const createBrowserRuntime = ({
       const { width, height, mobile } = effectiveViewport();
       return { mode: viewportConfig.mode, source: viewportConfig.source, width, height, mobile };
     },
-    controller: 'none',
+    controller: "none",
     agentActive: false,
     get chromePid() {
       return chrome.process?.pid ?? null;
     },
     get url() {
-      return activeTab()?.url ?? 'about:blank';
+      return activeTab()?.url ?? "about:blank";
     },
     get title() {
-      return activeTab()?.title ?? '';
+      return activeTab()?.title ?? "";
     },
     get isLoading() {
       return activeTab()?.isLoading === true;
@@ -150,7 +164,7 @@ export const createBrowserRuntime = ({
       return activeTab()?.compatibility.enabled ?? nativeSelectEnabled;
     },
     get nativeSelectCompatibilityError() {
-      return activeTab()?.compatibility.error ?? '';
+      return activeTab()?.compatibility.error ?? "";
     },
     get devtoolsOpen() {
       return activeTargetId !== null && devtools?.targetId === activeTargetId;
@@ -167,8 +181,8 @@ export const createBrowserRuntime = ({
     get problemCounts() {
       const problems = activeTab()?.problems ?? [];
       return {
-        errors: problems.filter((problem) => problem.level === 'error').length,
-        warnings: problems.filter((problem) => problem.level === 'warning').length,
+        errors: problems.filter((problem) => problem.level === "error").length,
+        warnings: problems.filter((problem) => problem.level === "warning").length,
       };
     },
     consoleProblems(targetId = activeTargetId) {
@@ -186,7 +200,12 @@ export const createBrowserRuntime = ({
     if (current.problems.length > 50) current.problems.shift();
   };
 
-  const pageOf = (current) => ({ cdp, contextId, targetId: current.targetId, sessionId: current.sessionId });
+  const pageOf = (current) => ({
+    cdp,
+    contextId,
+    targetId: current.targetId,
+    sessionId: current.sessionId,
+  });
 
   const notifyTabs = () => {
     for (const listener of tabListeners) listener();
@@ -203,16 +222,19 @@ export const createBrowserRuntime = ({
       do {
         current.navigationStale = false;
         try {
-          const history = await cdp.sendSession(current.sessionId, 'Page.getNavigationHistory');
+          const history = await cdp.sendSession(current.sessionId, "Page.getNavigationHistory");
           const entries = Array.isArray(history.entries) ? history.entries : [];
           const index = Number.isInteger(history.currentIndex) ? history.currentIndex : -1;
           current.canGoBack = index > 0;
           current.canGoForward = index >= 0 && index < entries.length - 1;
-          if (typeof entries[index]?.title === 'string') current.title = entries[index].title;
-          if (typeof entries[index]?.url === 'string' && entries[index].url) current.url = entries[index].url;
+          if (typeof entries[index]?.title === "string") current.title = entries[index].title;
+          if (typeof entries[index]?.url === "string" && entries[index].url)
+            current.url = entries[index].url;
         } catch {}
       } while (current.navigationStale && !closed && tabs.get(current.targetId) === current);
-    })().finally(() => { current.navigationRefresh = null; });
+    })().finally(() => {
+      current.navigationRefresh = null;
+    });
     return current.navigationRefresh;
   };
 
@@ -241,7 +263,7 @@ export const createBrowserRuntime = ({
     surface.retarget();
     notifyTabs();
     // Chrome can defer input and frames for a page that is not in front.
-    await cdp.sendSession(current.sessionId, 'Page.bringToFront').catch(() => {});
+    await cdp.sendSession(current.sessionId, "Page.bringToFront").catch(() => {});
   };
 
   const removeTab = (targetId) => {
@@ -260,8 +282,12 @@ export const createBrowserRuntime = ({
     }
     activeTargetId = null;
     surface.retarget();
-    const fallback = tabs.get(current.openerId)
-      ?? [...tabs.values()].reduce((best, candidate) => (!best || candidate.lastActive > best.lastActive ? candidate : best), null);
+    const fallback =
+      tabs.get(current.openerId) ??
+      [...tabs.values()].reduce(
+        (best, candidate) => (!best || candidate.lastActive > best.lastActive ? candidate : best),
+        null,
+      );
     if (fallback) void activate(fallback);
     else notifyTabs();
   };
@@ -273,20 +299,26 @@ export const createBrowserRuntime = ({
     if (pending) return pending;
     const attached = (async () => {
       const sessionId = await cdp.attach(targetId);
-      if (closed) throw new Error('Browser runtime is closed');
+      if (closed) throw new Error("Browser runtime is closed");
       const current = createTab(targetId, sessionId, openerId);
       current.compatibility = createNativeSelectCompatibility({
         ensurePage: async () => pageOf(current),
-        reportError: (message) => addProblem(current, { level: 'error', message, source: 'browser' }),
+        reportError: (message) =>
+          addProblem(current, { level: "error", message, source: "browser" }),
       });
       tabs.set(targetId, current);
       sessions.set(sessionId, current);
       await Promise.all([
-        cdp.sendSession(sessionId, 'Page.enable'),
-        cdp.sendSession(sessionId, 'Runtime.enable'),
-        cdp.sendSession(sessionId, 'Log.enable'),
-        cdp.sendSession(sessionId, 'Runtime.addBinding', { name: MENU_BINDING, executionContextName: MENU_WORLD }),
-        ...(tabUserAgent ? [cdp.sendSession(sessionId, 'Emulation.setUserAgentOverride', tabUserAgent)] : []),
+        cdp.sendSession(sessionId, "Page.enable"),
+        cdp.sendSession(sessionId, "Runtime.enable"),
+        cdp.sendSession(sessionId, "Log.enable"),
+        cdp.sendSession(sessionId, "Runtime.addBinding", {
+          name: MENU_BINDING,
+          executionContextName: MENU_WORLD,
+        }),
+        ...(tabUserAgent
+          ? [cdp.sendSession(sessionId, "Emulation.setUserAgentOverride", tabUserAgent)]
+          : []),
       ]);
       await applyViewport(cdp, sessionId, runtime.viewport);
       if (nativeSelectEnabled) await current.compatibility.setEnabled(true).catch(() => {});
@@ -299,8 +331,8 @@ export const createBrowserRuntime = ({
 
   const handleTargetEvent = (event) => {
     const info = event.params.targetInfo;
-    if (event.method === 'Target.targetCreated') devtools?.targetCreated(info);
-    if (event.method === 'Target.targetCreated' && isScopePage(info, contextId)) {
+    if (event.method === "Target.targetCreated") devtools?.targetCreated(info);
+    if (event.method === "Target.targetCreated" && isScopePage(info, contextId)) {
       // Pages the site opens (popups, target=_blank) come to the front like in a
       // browser; a tab the agent opened in the background stays behind.
       void attachTab(info.targetId, info.openerId ?? null)
@@ -309,18 +341,18 @@ export const createBrowserRuntime = ({
           return backgroundTargets.delete(current.targetId) ? current : activate(current);
         })
         .catch(() => {});
-    } else if (event.method === 'Target.targetInfoChanged' && info) {
+    } else if (event.method === "Target.targetInfoChanged" && info) {
       const current = tabs.get(info.targetId);
       if (!current) return;
-      if (typeof info.url === 'string') current.url = info.url;
-      if (typeof info.title === 'string') current.title = info.title;
-    } else if (event.method === 'Target.targetDestroyed') {
+      if (typeof info.url === "string") current.url = info.url;
+      if (typeof info.title === "string") current.title = info.title;
+    } else if (event.method === "Target.targetDestroyed") {
       if (devtools?.targetDestroyed(event.params.targetId)) {
         surface.retarget();
         notifyTabs();
       }
       removeTab(event.params.targetId);
-    } else if (event.method === 'Target.detachedFromTarget') {
+    } else if (event.method === "Target.detachedFromTarget") {
       const current = sessions.get(event.params.sessionId);
       if (current) removeTab(current.targetId);
     }
@@ -333,18 +365,25 @@ export const createBrowserRuntime = ({
   let actionDialogs = null;
   const answerDialog = (current, accept, promptText) => {
     current.dialog = null;
-    return cdp.sendSession(current.sessionId, 'Page.handleJavaScriptDialog', { accept, ...(promptText === undefined ? {} : { promptText }) });
+    return cdp.sendSession(current.sessionId, "Page.handleJavaScriptDialog", {
+      accept,
+      ...(promptText === undefined ? {} : { promptText }),
+    });
   };
   const answerForAgent = (current) => {
     const { type, message } = current.dialog;
-    const accept = type === 'alert' || type === 'beforeunload';
-    actionDialogs?.push({ type, message, answer: accept ? 'accepted' : 'dismissed' });
+    const accept = type === "alert" || type === "beforeunload";
+    actionDialogs?.push({ type, message, answer: accept ? "accepted" : "dismissed" });
     void answerDialog(current, accept).catch(() => {});
   };
   const dialogListeners = new Set();
   const openDialog = (current, { type, message, defaultPrompt }) => {
-    current.dialog = { type, message: boundedText(message), defaultPrompt: boundedText(defaultPrompt) };
-    if (type === 'beforeunload') void answerDialog(current, true).catch(() => {});
+    current.dialog = {
+      type,
+      message: boundedText(message),
+      defaultPrompt: boundedText(defaultPrompt),
+    };
+    if (type === "beforeunload") void answerDialog(current, true).catch(() => {});
     else if (runtime.agentActive) answerForAgent(current);
     else for (const listener of dialogListeners) listener();
   };
@@ -361,7 +400,7 @@ export const createBrowserRuntime = ({
     const current = sessions.get(event.sessionId);
     if (!current) return;
     inspector.event(current.sessionId, event.method, event.params);
-    if (event.method === 'Page.frameNavigated' && event.params.frame?.id) {
+    if (event.method === "Page.frameNavigated" && event.params.frame?.id) {
       if (!event.params.frame.parentId) {
         current.mainFrameId = event.params.frame.id;
         // A new document starts with no problems, like the DevTools console.
@@ -372,39 +411,60 @@ export const createBrowserRuntime = ({
       }
       current.compatibility.frameNavigated(event.params.frame.id);
     }
-    if (event.method === 'Page.frameDetached' && event.params.frameId) {
+    if (event.method === "Page.frameDetached" && event.params.frameId) {
       current.compatibility.frameDetached(event.params.frameId);
     }
-    if (event.method === 'Page.navigatedWithinDocument' && event.params.frameId === current.mainFrameId) {
+    if (
+      event.method === "Page.navigatedWithinDocument" &&
+      event.params.frameId === current.mainFrameId
+    ) {
       current.url = event.params.url;
       void refreshNavigation(current);
     }
-    if (event.method === 'Page.frameStartedLoading' && event.params.frameId === current.mainFrameId) {
+    if (
+      event.method === "Page.frameStartedLoading" &&
+      event.params.frameId === current.mainFrameId
+    ) {
       current.isLoading = true;
     }
-    if (event.method === 'Page.frameStoppedLoading' && event.params.frameId === current.mainFrameId) {
+    if (
+      event.method === "Page.frameStoppedLoading" &&
+      event.params.frameId === current.mainFrameId
+    ) {
       current.isLoading = false;
       void refreshNavigation(current);
     }
-    if (event.method === 'Page.screencastFrame') scheduleNavigationRefresh(current);
-    if (event.method === 'Page.javascriptDialogOpening') openDialog(current, event.params);
-    if (event.method === 'Page.javascriptDialogClosed') {
+    if (event.method === "Page.screencastFrame") scheduleNavigationRefresh(current);
+    if (event.method === "Page.javascriptDialogOpening") openDialog(current, event.params);
+    if (event.method === "Page.javascriptDialogClosed") {
       current.dialog = null;
-      if (current.viewportStale) void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {});
+      if (current.viewportStale)
+        void applyViewport(cdp, current.sessionId, effectiveViewport()).catch(() => {});
       current.viewportStale = false;
     }
-    if (event.method === 'Runtime.bindingCalled' && event.params.name === MENU_BINDING) {
+    if (event.method === "Runtime.bindingCalled" && event.params.name === MENU_BINDING) {
       contextMenu.handleBinding(current.sessionId, event.params);
     }
-    if (event.method === 'Runtime.consoleAPICalled') {
-      if (event.params.type !== 'warning' && event.params.type !== 'error') return;
-      const message = event.params.args?.map((arg) => arg.value ?? arg.description).filter(Boolean).join(' ');
-      addProblem(current, { level: event.params.type, message: boundedText(message), source: 'console' });
+    if (event.method === "Runtime.consoleAPICalled") {
+      if (event.params.type !== "warning" && event.params.type !== "error") return;
+      const message = event.params.args
+        ?.map((arg) => arg.value ?? arg.description)
+        .filter(Boolean)
+        .join(" ");
+      addProblem(current, {
+        level: event.params.type,
+        message: boundedText(message),
+        source: "console",
+      });
     }
-    if (event.method === 'Log.entryAdded') {
+    if (event.method === "Log.entryAdded") {
       const entry = event.params.entry;
-      if (entry?.level !== 'warning' && entry?.level !== 'error') return;
-      addProblem(current, { level: entry.level, message: boundedText(entry.text), source: boundedText(entry.source || 'log', 120) });
+      if (entry?.level !== "warning" && entry?.level !== "error") return;
+      addProblem(current, {
+        level: entry.level,
+        message: boundedText(entry.text),
+        source: boundedText(entry.source || "log", 120),
+      });
     }
   };
 
@@ -413,15 +473,16 @@ export const createBrowserRuntime = ({
     let nextContextId = null;
     try {
       const [proxyAddress, processInfo] = await Promise.all([proxy.listen(), chrome.ensure()]);
-      if (closed) throw new Error('Browser runtime is closed');
+      if (closed) throw new Error("Browser runtime is closed");
       nextCdp = await connectCdp(processInfo.endpoint);
-      const context = await nextCdp.send('Target.createBrowserContext', {
+      const context = await nextCdp.send("Target.createBrowserContext", {
         proxyServer: proxyAddress,
-        proxyBypassList: '<-loopback>',
+        proxyBypassList: "<-loopback>",
       });
-      if (typeof context.browserContextId !== 'string') throw new Error('Chrome returned no browser context id');
+      if (typeof context.browserContextId !== "string")
+        throw new Error("Chrome returned no browser context id");
       nextContextId = context.browserContextId;
-      if (closed) throw new Error('Browser runtime is closed');
+      if (closed) throw new Error("Browser runtime is closed");
       cdp = nextCdp;
       contextId = nextContextId;
       tabUserAgent = processInfo.userAgentOverride ?? null;
@@ -434,11 +495,13 @@ export const createBrowserRuntime = ({
       });
       cdp.onClose(markDead);
       eventCleanup = cdp.onEvent(handleEvent);
-      await cdp.send('Target.setDiscoverTargets', { discover: true });
+      await cdp.send("Target.setDiscoverTargets", { discover: true });
       await applyScale();
     } catch (error) {
       if (nextContextId && nextCdp?.isOpen) {
-        await nextCdp.send('Target.disposeBrowserContext', { browserContextId: nextContextId }).catch(() => {});
+        await nextCdp
+          .send("Target.disposeBrowserContext", { browserContextId: nextContextId })
+          .catch(() => {});
       }
       nextCdp?.close();
       throw error;
@@ -446,13 +509,14 @@ export const createBrowserRuntime = ({
   };
 
   const ensureStarted = async () => {
-    if (closed) throw new Error('Browser runtime is closed');
+    if (closed) throw new Error("Browser runtime is closed");
     if (dead) throw dead;
     if (cdp?.isOpen && contextId) return;
-    if (!startupPromise) startupPromise = start().catch((error) => {
-      startupPromise = null;
-      throw error;
-    });
+    if (!startupPromise)
+      startupPromise = start().catch((error) => {
+        startupPromise = null;
+        throw error;
+      });
     await startupPromise;
   };
 
@@ -462,15 +526,22 @@ export const createBrowserRuntime = ({
     // before it could bring the tab forward. Each tab gets its own window:
     // Chrome stops painting a tab that sits behind another in its window, and
     // a capture of it can then wait for a frame that never comes.
-    const creation = cdp.send('Target.createTarget', { url: 'about:blank', browserContextId: contextId, newWindow: true, background })
+    const creation = cdp
+      .send("Target.createTarget", {
+        url: "about:blank",
+        browserContextId: contextId,
+        newWindow: true,
+        background,
+      })
       .then((target) => {
-        if (typeof target.targetId !== 'string') throw new Error('Chrome returned no page target id');
+        if (typeof target.targetId !== "string")
+          throw new Error("Chrome returned no page target id");
         if (background) backgroundTargets.add(target.targetId);
         return target;
       });
     targetCreation = creation.catch(() => {});
     const current = await attachTab((await creation).targetId);
-    if (closed) throw new Error('Browser runtime is closed');
+    if (closed) throw new Error("Browser runtime is closed");
     if (!background) await activate(current);
     return current;
   };
@@ -479,7 +550,10 @@ export const createBrowserRuntime = ({
     if (dead) throw dead;
     const current = activeTab();
     if (current) return pageOf(current);
-    if (!pagePromise) pagePromise = openTab().finally(() => { pagePromise = null; });
+    if (!pagePromise)
+      pagePromise = openTab().finally(() => {
+        pagePromise = null;
+      });
     return pageOf(await pagePromise);
   };
 
@@ -495,7 +569,10 @@ export const createBrowserRuntime = ({
       return activeTab();
     }
     const current = tabs.get(tabId);
-    if (!current) throw new Error(`This chat's browser has no tab ${JSON.stringify(String(tabId))}. Use an id from browser.snapshot's tabs.`);
+    if (!current)
+      throw new Error(
+        `This chat's browser has no tab ${JSON.stringify(String(tabId))}. Use an id from browser.snapshot's tabs.`,
+      );
     return current;
   };
   const useTab = (current) => {
@@ -516,7 +593,7 @@ export const createBrowserRuntime = ({
   runtime.agentOpenPage = async (tabId) => {
     const current = await agentTab(tabId);
     if (tabId !== undefined) return useTab(current);
-    const untouched = current.url === 'about:blank' && !current.canGoBack && !current.canGoForward;
+    const untouched = current.url === "about:blank" && !current.canGoBack && !current.canGoForward;
     const opened = untouched ? current : await openTab({ background: true });
     agentTargets.delete(opened.targetId);
     agentTargets.add(opened.targetId);
@@ -527,10 +604,19 @@ export const createBrowserRuntime = ({
   // viewer or a page opened is refused, never closed.
   runtime.agentCloseTab = async (tabId) => {
     const targetId = tabId ?? [...agentTargets].at(-1);
-    if (targetId === undefined) throw new Error('The agent has no tab of its own open in this chat\'s browser; browser.close closes only tabs browser.open opened.');
-    if (!tabs.has(targetId)) throw new Error(`This chat's browser has no tab ${JSON.stringify(String(targetId))}. Use an id from browser.snapshot's tabs.`);
-    if (!agentTargets.has(targetId)) throw new Error(`Tab ${JSON.stringify(targetId)} was not opened by the agent, so it stays open; browser.close closes only tabs browser.open opened.`);
-    await cdp.send('Target.closeTarget', { targetId });
+    if (targetId === undefined)
+      throw new Error(
+        "The agent has no tab of its own open in this chat's browser; browser.close closes only tabs browser.open opened.",
+      );
+    if (!tabs.has(targetId))
+      throw new Error(
+        `This chat's browser has no tab ${JSON.stringify(String(targetId))}. Use an id from browser.snapshot's tabs.`,
+      );
+    if (!agentTargets.has(targetId))
+      throw new Error(
+        `Tab ${JSON.stringify(targetId)} was not opened by the agent, so it stays open; browser.close closes only tabs browser.open opened.`,
+      );
+    await cdp.send("Target.closeTarget", { targetId });
     removeTab(targetId);
     return targetId;
   };
@@ -541,9 +627,11 @@ export const createBrowserRuntime = ({
     const active = activeTab();
     await active.compatibility.setEnabled(enabled);
     nativeSelectEnabled = enabled;
-    await Promise.allSettled([...tabs.values()]
-      .filter((current) => current !== active)
-      .map((current) => current.compatibility.setEnabled(enabled)));
+    await Promise.allSettled(
+      [...tabs.values()]
+        .filter((current) => current !== active)
+        .map((current) => current.compatibility.setEnabled(enabled)),
+    );
   };
 
   const applyViewportToTabs = async () => {
@@ -556,10 +644,13 @@ export const createBrowserRuntime = ({
       current.viewportStale = current.dialog !== null;
       return !current.viewportStale;
     });
-    if (ready.some((current) => current.sessionId === page.sessionId)) await applyViewport(page.cdp, page.sessionId, viewport);
-    await Promise.allSettled(ready
-      .filter((current) => current.sessionId !== page.sessionId)
-      .map((current) => applyViewport(cdp, current.sessionId, viewport)));
+    if (ready.some((current) => current.sessionId === page.sessionId))
+      await applyViewport(page.cdp, page.sessionId, viewport);
+    await Promise.allSettled(
+      ready
+        .filter((current) => current.sessionId !== page.sessionId)
+        .map((current) => applyViewport(cdp, current.sessionId, viewport)),
+    );
   };
 
   // Chrome caps a screencast at its screen's pixel ratio, whatever a page
@@ -571,11 +662,11 @@ export const createBrowserRuntime = ({
     const next = requestedScale;
     try {
       if (!primaryScreen) {
-        const [screen] = (await cdp.send('Emulation.getScreenInfos')).screenInfos;
+        const [screen] = (await cdp.send("Emulation.getScreenInfos")).screenInfos;
         primaryScreen = { id: screen.id, width: screen.width, height: screen.height };
       }
       // Takes device pixels; getScreenInfos answers in CSS pixels.
-      await cdp.send('Emulation.updateScreen', {
+      await cdp.send("Emulation.updateScreen", {
         screenId: primaryScreen.id,
         width: Math.round(primaryScreen.width * next),
         height: Math.round(primaryScreen.height * next),
@@ -588,16 +679,19 @@ export const createBrowserRuntime = ({
     }
     scale = next;
     const viewport = effectiveViewport();
-    await Promise.allSettled([...tabs.values()].map(async (current) => {
-      if (current.dialog) {
-        current.viewportStale = true;
-        return;
-      }
-      // A live ratio change leaves a mobile page without a viewport tag at a
-      // fraction of its 980px fallback width until the emulation starts over.
-      if (viewport.mobile) await cdp.sendSession(current.sessionId, 'Emulation.clearDeviceMetricsOverride');
-      await applyViewport(cdp, current.sessionId, viewport);
-    }));
+    await Promise.allSettled(
+      [...tabs.values()].map(async (current) => {
+        if (current.dialog) {
+          current.viewportStale = true;
+          return;
+        }
+        // A live ratio change leaves a mobile page without a viewport tag at a
+        // fraction of its 980px fallback width until the emulation starts over.
+        if (viewport.mobile)
+          await cdp.sendSession(current.sessionId, "Emulation.clearDeviceMetricsOverride");
+        await applyViewport(cdp, current.sessionId, viewport);
+      }),
+    );
     await devtools?.resize(devtoolsSize());
   };
 
@@ -606,8 +700,8 @@ export const createBrowserRuntime = ({
       ...viewportConfig,
       mode,
       source,
-      fixed: mode === 'fixed' ? { width, height } : viewportConfig.fixed,
-      mobile: typeof mobile === 'boolean' ? mobile : viewportConfig.mobile,
+      fixed: mode === "fixed" ? { width, height } : viewportConfig.fixed,
+      mobile: typeof mobile === "boolean" ? mobile : viewportConfig.mobile,
     };
     await applyViewportToTabs();
   };
@@ -615,8 +709,8 @@ export const createBrowserRuntime = ({
   runtime.applyAgentViewport = (mode) => {
     const preset = presetViewport(mode);
     return preset
-      ? runtime.configureViewport({ mode: 'fixed', source: 'agent', ...preset })
-      : runtime.configureViewport({ mode: 'auto', source: 'agent', mobile: false });
+      ? runtime.configureViewport({ mode: "fixed", source: "agent", ...preset })
+      : runtime.configureViewport({ mode: "auto", source: "agent", mobile: false });
   };
 
   // The CSS size the viewer's panel can show. A fixed viewport keeps its own
@@ -625,7 +719,7 @@ export const createBrowserRuntime = ({
     viewportConfig = { ...viewportConfig, panel: { width: size.width, height: size.height } };
     requestedScale = viewerScale(size.scale);
     await applyScale();
-    if (viewportConfig.mode === 'auto') await applyViewportToTabs();
+    if (viewportConfig.mode === "auto") await applyViewportToTabs();
     // DevTools always fill the panel, whatever size the page keeps.
     await devtools?.resize(devtoolsSize());
     const { width, height } = effectiveViewport();
@@ -635,20 +729,22 @@ export const createBrowserRuntime = ({
   // Dock commands return once Chrome accepts them; loading and history state
   // follow page events, so a slow page can still be stopped.
   runtime.command = async (name, parameters = {}) => {
-    if (closed) throw new Error('Browser runtime is closed');
+    if (closed) throw new Error("Browser runtime is closed");
     await contextMenu.close();
-    if (name === 'tab-new') {
+    if (name === "tab-new") {
       await openTab();
       return;
     }
-    if (name === 'devtools') {
+    if (name === "devtools") {
       if (parameters.open) {
         const page = await runtime.ensurePage();
         if (devtools.targetId === page.targetId) return;
-        await devtools.open(page.targetId, { size: devtoolsSize(), colorScheme: parameters.colorScheme }).catch(async (error) => {
-          await devtools.close();
-          throw error;
-        });
+        await devtools
+          .open(page.targetId, { size: devtoolsSize(), colorScheme: parameters.colorScheme })
+          .catch(async (error) => {
+            await devtools.close();
+            throw error;
+          });
       } else {
         await devtools?.close();
       }
@@ -656,41 +752,50 @@ export const createBrowserRuntime = ({
       notifyTabs();
       return;
     }
-    if (name === 'tab-select' || name === 'tab-close') {
+    if (name === "tab-select" || name === "tab-close") {
       const selected = tabs.get(parameters.tabId);
-      if (!selected) throw new PhraseError('error.tabGone');
-      if (name === 'tab-select') {
+      if (!selected) throw new PhraseError("error.tabGone");
+      if (name === "tab-select") {
         await activate(selected);
         return;
       }
-      await cdp.send('Target.closeTarget', { targetId: selected.targetId });
+      await cdp.send("Target.closeTarget", { targetId: selected.targetId });
       removeTab(selected.targetId);
       return;
     }
     const page = await runtime.ensurePage();
     const current = activeTab();
     const send = (method, params) => page.cdp.sendSession(page.sessionId, method, params);
-    if (name === 'navigate') {
+    if (name === "navigate") {
       const url = new URL(parameters.url);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new PhraseError('error.absoluteUrl');
+      if (url.protocol !== "http:" && url.protocol !== "https:")
+        throw new PhraseError("error.absoluteUrl");
       runtime.clearConsoleProblems();
-      const result = await send('Page.navigate', { url: url.href });
-      if (result.errorText) throw new PhraseError('error.navigationFailed', { reason: result.errorText });
-    } else if (name === 'back' || name === 'forward') {
-      const history = await send('Page.getNavigationHistory');
-      const entry = history.entries?.[history.currentIndex + (name === 'back' ? -1 : 1)];
-      if (!entry) throw new PhraseError(name === 'back' ? 'error.nothingBack' : 'error.nothingForward');
-      await send('Page.navigateToHistoryEntry', { entryId: entry.id });
-    } else if (name === 'reload') {
+      const result = await send("Page.navigate", { url: url.href });
+      if (result.errorText)
+        throw new PhraseError("error.navigationFailed", { reason: result.errorText });
+    } else if (name === "back" || name === "forward") {
+      const history = await send("Page.getNavigationHistory");
+      const entry = history.entries?.[history.currentIndex + (name === "back" ? -1 : 1)];
+      if (!entry)
+        throw new PhraseError(name === "back" ? "error.nothingBack" : "error.nothingForward");
+      await send("Page.navigateToHistoryEntry", { entryId: entry.id });
+    } else if (name === "reload") {
       runtime.clearConsoleProblems();
-      await send('Page.reload');
-    } else if (name === 'stop') {
+      await send("Page.reload");
+    } else if (name === "stop") {
       // Chrome refuses Page.stopLoading until a cross-document navigation
       // commits. The document's own stop, from a world the page cannot patch,
       // covers that window.
-      await send('Page.stopLoading').catch(async () => {
-        const world = await send('Page.createIsolatedWorld', { frameId: current.mainFrameId, worldName: 'openchamber-stop' });
-        await send('Runtime.evaluate', { contextId: world.executionContextId, expression: 'window.stop()' });
+      await send("Page.stopLoading").catch(async () => {
+        const world = await send("Page.createIsolatedWorld", {
+          frameId: current.mainFrameId,
+          worldName: "openchamber-stop",
+        });
+        await send("Runtime.evaluate", {
+          contextId: world.executionContextId,
+          expression: "window.stop()",
+        });
       });
     } else {
       throw new Error(`Unsupported browser command: ${name}`);
@@ -704,22 +809,29 @@ export const createBrowserRuntime = ({
   // Text copied in the shared browser, for the dock to put on the viewer's clipboard.
   let copyRequest = null;
   const offerCopy = (text, { devtools = false } = {}) => {
-    copyRequest = { id: crypto.randomUUID(), text: text.length > GUEST_CLIPBOARD_TEXT_MAX ? null : text, at: Date.now(), devtools };
+    copyRequest = {
+      id: crypto.randomUUID(),
+      text: text.length > GUEST_CLIPBOARD_TEXT_MAX ? null : text,
+      at: Date.now(),
+      devtools,
+    };
   };
   const contextMenu = createContextMenu({
     navigationState: () => ({ canGoBack: runtime.canGoBack, canGoForward: runtime.canGoForward }),
     readSelection: () => surface.clipboard(),
     onAction: (action, selection) => {
-      if (action === 'back' || action === 'forward' || action === 'reload') {
+      if (action === "back" || action === "forward" || action === "reload") {
         void runtime.command(action).catch(() => {});
-      } else if (action === 'copy') {
+      } else if (action === "copy") {
         offerCopy(selection);
       }
     },
   });
   runtime.contextMenu = contextMenu;
 
-  const inspector = createInspector({ send: (sessionId, method, params) => cdp.sendSession(sessionId, method, params) });
+  const inspector = createInspector({
+    send: (sessionId, method, params) => cdp.sendSession(sessionId, method, params),
+  });
   runtime.inspector = inspector;
   runtime.inspectorStart = async () => {
     await runtime.ensurePage();
@@ -727,41 +839,51 @@ export const createBrowserRuntime = ({
   };
 
   runtime.perform = (action, parameters, callerSignal) => {
-    if (closed) return Promise.reject(new Error('Browser runtime is closed'));
-    if (runtime.controller === 'user') {
-      return Promise.reject(new Error('The user controls the browser. Wait for them to hand control back.'));
+    if (closed) return Promise.reject(new Error("Browser runtime is closed"));
+    if (runtime.controller === "user") {
+      return Promise.reject(
+        new Error("The user controls the browser. Wait for them to hand control back."),
+      );
     }
     const signal = callerSignal
       ? AbortSignal.any([callerSignal, shutdownController.signal])
       : shutdownController.signal;
-    const operation = actionQueue.catch(() => {}).then(async () => {
-      signal.throwIfAborted();
-      if (runtime.controller === 'user') {
-        throw new Error('The user controls the browser. Wait for them to hand control back.');
-      }
-      await contextMenu.close();
-      runtime.agentActive = true;
-      const dialogs = [];
-      actionDialogs = dialogs;
-      // A dialog nobody answered would stop the page under the agent.
-      for (const current of tabs.values()) if (current.dialog) answerForAgent(current);
-      try {
-        const data = await execute(action, parameters, signal);
-        await (tabs.get(data?.tabId ?? parameters?.tabId ?? lastUsedTargetId) ?? activeTab())?.compatibility.whenIdle();
-        return dialogs.length > 0 ? { ...data, dialogs } : data;
-      } finally {
-        runtime.agentActive = false;
-        actionDialogs = null;
-      }
-    });
+    const operation = actionQueue
+      .catch(() => {})
+      .then(async () => {
+        signal.throwIfAborted();
+        if (runtime.controller === "user") {
+          throw new Error("The user controls the browser. Wait for them to hand control back.");
+        }
+        await contextMenu.close();
+        runtime.agentActive = true;
+        const dialogs = [];
+        actionDialogs = dialogs;
+        // A dialog nobody answered would stop the page under the agent.
+        for (const current of tabs.values()) if (current.dialog) answerForAgent(current);
+        try {
+          const data = await execute(action, parameters, signal);
+          await (
+            tabs.get(data?.tabId ?? parameters?.tabId ?? lastUsedTargetId) ?? activeTab()
+          )?.compatibility.whenIdle();
+          return dialogs.length > 0 ? { ...data, dialogs } : data;
+        } finally {
+          runtime.agentActive = false;
+          actionDialogs = null;
+        }
+      });
     actionQueue = operation;
     return operation;
   };
 
   runtime.answerDialog = async (accept, promptText) => {
     const current = activeTab();
-    if (!current?.dialog) throw new PhraseError('error.noDialog');
-    await answerDialog(current, accept, current.dialog.type === 'prompt' && accept ? promptText ?? '' : undefined);
+    if (!current?.dialog) throw new PhraseError("error.noDialog");
+    await answerDialog(
+      current,
+      accept,
+      current.dialog.type === "prompt" && accept ? (promptText ?? "") : undefined,
+    );
   };
   runtime.surfaceFrame = (request) => surface.frame(request);
   runtime.surfaceInput = (events, theme) => surface.input(events, theme);
@@ -789,7 +911,7 @@ export const createBrowserRuntime = ({
   runtime.close = async () => {
     if (closed) return;
     closed = true;
-    shutdownController.abort(new DOMException('Browser runtime stopped', 'AbortError'));
+    shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
     // This Chrome serves this runtime alone, so nothing in it needs undoing.
     // Stopping it first keeps it from outliving a service the host is about to
     // kill, and fails the CDP calls that the work below may still wait on.

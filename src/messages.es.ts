@@ -26,7 +26,8 @@ export const es: Record<keyof typeof en, string> = {
   "dock.devtoolsClosed": "Abrir las DevTools de Chrome para esta página",
   "dock.keyboardHide": "Ocultar el teclado",
   "dock.keyboardType": "Escribir en la página con el teclado",
-  "dock.keyboardTakeControl": "Toca un campo de la página para tomar el control y luego escribe en él",
+  "dock.keyboardTakeControl":
+    "Toca un campo de la página para tomar el control y luego escribe en él",
   "dock.problems":
     "{errors, plural, one {# error} other {# errores}} y {warnings, plural, one {# aviso} other {# avisos}} en esta página.",
   "dock.problemsHide": "Ocultar la lista.",
@@ -71,11 +72,13 @@ export const es: Record<keyof typeof en, string> = {
 
   "status.ready":
     "Haz clic o escribe en la página para tomar el control. Escribe una dirección y pulsa Intro para ir a ella.",
-  "status.waitingForChat": "Abre el navegador de este chat o pide al agente que use openchamber_web",
+  "status.waitingForChat":
+    "Abre el navegador de este chat o pide al agente que use openchamber_web",
   "status.waiting": "Pide al agente que abra una página con openchamber_web",
   "status.waitingTitle":
     "El navegador arranca con la primera acción del agente en un chat, o cuando lo abres para el chat que estás viendo.",
-  "status.youControl": "Tienes el control de la página, así que esta barra también actúa sobre ella.",
+  "status.youControl":
+    "Tienes el control de la página, así que esta barra también actúa sobre ella.",
   "status.otherControls":
     "Otra persona tiene el control de la página. La barra vuelve a funcionar cuando lo devuelva.",
   "status.agent": "Esperando a que termine la acción del agente",
@@ -151,15 +154,18 @@ export const es: Record<keyof typeof en, string> = {
   "inspector.running": "Ejecutando",
   "inspector.tooLong": "Escribe JavaScript de {max} caracteres como máximo.",
   "inspector.notCapturing": "El inspector todavía no está capturando una página.",
-  "inspector.evaluationTimeout": "El JavaScript superó el tiempo. Puede que la página aún lo esté ejecutando.",
+  "inspector.evaluationTimeout":
+    "El JavaScript superó el tiempo. Puede que la página aún lo esté ejecutando.",
   "inspector.evaluationFailed": "No se pudo ejecutar el JavaScript. Inténtalo de nuevo.",
   "inspector.busy": "Otra orden sigue en curso, o el JavaScript es demasiado largo.",
   "inspector.requestGone": "Esta solicitud ya no está disponible.",
-  "inspector.requestFailed": "No se pudieron cargar los detalles de la solicitud. Inténtalo de nuevo.",
+  "inspector.requestFailed":
+    "No se pudieron cargar los detalles de la solicitud. Inténtalo de nuevo.",
   "inspector.serviceStatus": "El servicio del navegador respondió {status}",
 
   "inspectorError.unavailable": "El inspector necesita una pestaña abierta del navegador",
-  "inspectorError.invalidRequest": "La solicitud al inspector no es válida u otra solicitud sigue en curso",
+  "inspectorError.invalidRequest":
+    "La solicitud al inspector no es válida u otra solicitud sigue en curso",
   "inspectorError.captureGone": "Esta captura del inspector ya no está disponible",
   "inspectorError.evaluationFailed": "No se pudo ejecutar JavaScript en esta página",
   "inspectorError.evaluationTimeout": "La evaluación de JavaScript superó el tiempo límite",
@@ -178,7 +184,8 @@ export const es: Record<keyof typeof en, string> = {
   "section.chat": "chat {id}",
   "section.close": "Cerrar",
   "section.closeConfirm": "¿Cerrarlo?",
-  "section.noneInProject": "Ningún navegador en este proyecto. El agente abre uno con openchamber_web.",
+  "section.noneInProject":
+    "Ningún navegador en este proyecto. El agente abre uno con openchamber_web.",
   "section.noneYet": "Todavía no hay navegador. El agente abre uno con openchamber_web.",
 
   "menu.copy": "Copiar",

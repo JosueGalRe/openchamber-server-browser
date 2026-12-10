@@ -1,16 +1,40 @@
-import { wrapPageScript } from './page-scripts.js';
+import { wrapPageScript } from "./page-scripts.js";
 
 const INSPECTED_STYLE_PROPERTIES = [
-  'color', 'background-color', 'background-image', 'opacity', 'font-family', 'font-size',
-  'font-weight', 'line-height', 'letter-spacing', 'text-align', 'border-radius', 'border-width',
-  'border-style', 'border-color', 'box-shadow', 'display', 'position', 'width', 'height',
-  'padding', 'margin', 'gap', 'flex-direction', 'justify-content', 'align-items', 'z-index',
-  'overflow', 'visibility',
+  "color",
+  "background-color",
+  "background-image",
+  "opacity",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "line-height",
+  "letter-spacing",
+  "text-align",
+  "border-radius",
+  "border-width",
+  "border-style",
+  "border-color",
+  "box-shadow",
+  "display",
+  "position",
+  "width",
+  "height",
+  "padding",
+  "margin",
+  "gap",
+  "flex-direction",
+  "justify-content",
+  "align-items",
+  "z-index",
+  "overflow",
+  "visibility",
 ];
 
-export const buildScrollScript = ({ selector, direction }) => wrapPageScript(`
-  var selector = ${JSON.stringify(selector ?? '')};
-  var direction = ${JSON.stringify(direction ?? '')};
+export const buildScrollScript = ({ selector, direction }) =>
+  wrapPageScript(`
+  var selector = ${JSON.stringify(selector ?? "")};
+  var direction = ${JSON.stringify(direction ?? "")};
   var settle = function (extra) {
     return new Promise(function (resolve) {
       requestAnimationFrame(function () { requestAnimationFrame(function () {
@@ -46,7 +70,8 @@ export const buildScrollScript = ({ selector, direction }) => wrapPageScript(`
 // its lazy chunks behind a splash. Attribute changes are ignored because hover
 // styles change on finished pages; an animation that will end counts, one that
 // loops forever or follows scrolling does not.
-export const buildQuietScript = ({ quietMs, maxMs }) => wrapPageScript(`
+export const buildQuietScript = ({ quietMs, maxMs }) =>
+  wrapPageScript(`
   var quietMs = ${JSON.stringify(quietMs)};
   var maxMs = ${JSON.stringify(maxMs)};
   return new Promise(function (resolve) {
@@ -91,7 +116,8 @@ export const buildQuietScript = ({ quietMs, maxMs }) => wrapPageScript(`
   });
 `);
 
-export const buildInspectScript = ({ selector }) => wrapPageScript(`
+export const buildInspectScript = ({ selector }) =>
+  wrapPageScript(`
   var selector = ${JSON.stringify(selector)};
   var target = null;
   try { target = document.querySelector(selector); }

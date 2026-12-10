@@ -7,20 +7,17 @@ select:not([multiple])[size="1"]::picker(select) {
 }
 `;
 
-const frameIds = (node) => [
-  node.frame.id,
-  ...(node.childFrames ?? []).flatMap(frameIds),
-];
+const frameIds = (node) => [node.frame.id, ...(node.childFrames ?? []).flatMap(frameIds)];
 
 const messageFor = (error) => {
-  const detail = error instanceof Error && error.message.trim() ? ` ${error.message}` : '';
+  const detail = error instanceof Error && error.message.trim() ? ` ${error.message}` : "";
   return `Native select compatibility is unavailable on this page.${detail}`;
 };
 
 export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => {
   const styleSheets = new Map();
   let enabled = false;
-  let error = '';
+  let error = "";
   let queue = Promise.resolve();
 
   const enqueue = (operation) => {
@@ -33,7 +30,10 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
     let failure = null;
     for (const [frameId, styleSheetId] of styleSheets) {
       try {
-        await page.cdp.sendSession(page.sessionId, 'CSS.setStyleSheetText', { styleSheetId, text: '' });
+        await page.cdp.sendSession(page.sessionId, "CSS.setStyleSheetText", {
+          styleSheetId,
+          text: "",
+        });
         styleSheets.delete(frameId);
       } catch (cause) {
         if (/style.?sheet.*not found/i.test(String(cause))) styleSheets.delete(frameId);
@@ -45,10 +45,10 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
 
   const addFrameStyle = async (page, frameId) => {
     if (styleSheets.has(frameId)) return;
-    const created = await page.cdp.sendSession(page.sessionId, 'CSS.createStyleSheet', { frameId });
+    const created = await page.cdp.sendSession(page.sessionId, "CSS.createStyleSheet", { frameId });
     const styleSheetId = created.styleSheetId;
     styleSheets.set(frameId, styleSheetId);
-    await page.cdp.sendSession(page.sessionId, 'CSS.setStyleSheetText', {
+    await page.cdp.sendSession(page.sessionId, "CSS.setStyleSheetText", {
       styleSheetId,
       text: STYLE_TEXT,
     });
@@ -63,15 +63,16 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
   };
 
   const installCurrentFrames = async (page) => {
-    const support = await page.cdp.sendSession(page.sessionId, 'Runtime.evaluate', {
+    const support = await page.cdp.sendSession(page.sessionId, "Runtime.evaluate", {
       expression: `CSS.supports('appearance', 'base-select')`,
       returnByValue: true,
     });
-    if (support.result?.value !== true) throw new Error('This Chrome version does not support appearance: base-select');
-    await page.cdp.sendSession(page.sessionId, 'DOM.enable');
-    await page.cdp.sendSession(page.sessionId, 'CSS.enable');
-    const tree = await page.cdp.sendSession(page.sessionId, 'Page.getFrameTree');
-    if (!tree.frameTree?.frame?.id) throw new Error('Chrome returned no document frame');
+    if (support.result?.value !== true)
+      throw new Error("This Chrome version does not support appearance: base-select");
+    await page.cdp.sendSession(page.sessionId, "DOM.enable");
+    await page.cdp.sendSession(page.sessionId, "CSS.enable");
+    const tree = await page.cdp.sendSession(page.sessionId, "Page.getFrameTree");
+    if (!tree.frameTree?.frame?.id) throw new Error("Chrome returned no document frame");
     for (const frameId of frameIds(tree.frameTree)) await addFrameStyle(page, frameId);
   };
 
@@ -89,7 +90,7 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
           try {
             await clearOwnedStyles(page);
             enabled = false;
-            error = '';
+            error = "";
           } catch (cause) {
             await fail(page, cause);
           }
@@ -98,7 +99,7 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
         enabled = true;
         try {
           await installCurrentFrames(page);
-          error = '';
+          error = "";
         } catch (cause) {
           await fail(page, cause);
         }
@@ -112,7 +113,7 @@ export const createNativeSelectCompatibility = ({ ensurePage, reportError }) => 
         const page = await ensurePage();
         try {
           await addFrameStyle(page, frameId);
-          error = '';
+          error = "";
         } catch (cause) {
           await fail(page, cause);
         }

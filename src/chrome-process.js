@@ -1,29 +1,30 @@
-import { execFile, spawn } from 'node:child_process';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { promisify } from 'node:util';
-import { connectCdp } from './cdp-client.js';
-import { PhraseError } from './phrase.js';
+import { execFile, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { connectCdp } from "./cdp-client.js";
+import { PhraseError } from "./phrase.js";
 
 const MINIMUM_CHROME_MAJOR_VERSION = 109;
 // What Chrome on Linux says on stderr when it cannot start its sandbox: without user
 // namespaces, under a seccomp profile or AppArmor restriction that blocks them, or as root.
-const SANDBOX_FAILURE = /No usable sandbox|Running as root without --no-sandbox|Failed to move to new namespace/;
-const SYSTEM_NAMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+const SANDBOX_FAILURE =
+  /No usable sandbox|Running as root without --no-sandbox|Failed to move to new namespace/;
+const SYSTEM_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
 // The platform part of Chrome's reduced User-Agent is frozen per OS.
 const USER_AGENT_PLATFORMS = Object.freeze({
-  darwin: 'Macintosh; Intel Mac OS X 10_15_7',
-  linux: 'X11; Linux x86_64',
-  win32: 'Windows NT 10.0; Win64; x64',
+  darwin: "Macintosh; Intel Mac OS X 10_15_7",
+  linux: "X11; Linux x86_64",
+  win32: "Windows NT 10.0; Win64; x64",
 });
-const VERSION_RESOURCE_KEY = Buffer.from('VS_VERSION_INFO\0', 'utf16le');
+const VERSION_RESOURCE_KEY = Buffer.from("VS_VERSION_INFO\0", "utf16le");
 const FIXED_FILE_INFO_SIGNATURE = 0xfeef04bd;
 
 const executable = (candidate) => {
   try {
-    fs.accessSync(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+    fs.accessSync(candidate, process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK);
     return true;
   } catch {
     return false;
@@ -31,33 +32,42 @@ const executable = (candidate) => {
 };
 
 const systemCandidates = () => {
-  if (process.platform === 'darwin') {
-    return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
+  if (process.platform === "darwin") {
+    return ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
   }
-  if (process.platform === 'win32') {
-    const roots = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
-    return roots.map((root) => path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+  if (process.platform === "win32") {
+    const roots = [
+      process.env.PROGRAMFILES,
+      process.env["PROGRAMFILES(X86)"],
+      process.env.LOCALAPPDATA,
+    ].filter(Boolean);
+    return roots.map((root) => path.join(root, "Google", "Chrome", "Application", "chrome.exe"));
   }
-  const entries = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
-  return [...entries, '/usr/bin', '/usr/sbin', '/usr/local/bin', '/snap/bin']
-    .flatMap((entry) => SYSTEM_NAMES.map((name) => path.join(entry, name)));
+  const entries = String(process.env.PATH || "")
+    .split(path.delimiter)
+    .filter(Boolean);
+  return [...entries, "/usr/bin", "/usr/sbin", "/usr/local/bin", "/snap/bin"].flatMap((entry) =>
+    SYSTEM_NAMES.map((name) => path.join(entry, name)),
+  );
 };
 
 export const resolveChromePath = (configuredPath) => {
   if (configuredPath) {
     if (executable(configuredPath)) return configuredPath;
-    throw new Error(`config.chromePath is not an executable Chrome or Chromium binary: ${configuredPath}`);
+    throw new Error(
+      `config.chromePath is not an executable Chrome or Chromium binary: ${configuredPath}`,
+    );
   }
   const discovered = systemCandidates().find(executable);
   if (discovered) return discovered;
-  throw new Error('Chrome or Chromium was not found. Set chromePath in config.json.');
+  throw new Error("Chrome or Chromium was not found. Set chromePath in config.json.");
 };
 
 const parseEndpoint = (contents) => {
   const [portLine, socketPath] = contents.split(/\r?\n/);
-  const port = Number.parseInt(portLine?.trim() || '', 10);
-  const suffix = socketPath?.trim() || '';
-  if (!Number.isInteger(port) || !suffix.startsWith('/devtools/browser/')) return null;
+  const port = Number.parseInt(portLine?.trim() || "", 10);
+  const suffix = socketPath?.trim() || "";
+  if (!Number.isInteger(port) || !suffix.startsWith("/devtools/browser/")) return null;
   return `ws://127.0.0.1:${port}${suffix}`;
 };
 
@@ -70,7 +80,11 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // In a VS_VERSIONINFO resource, VS_FIXEDFILEINFO starts 34 bytes after the key,
 // and the major version is the high word of its dwFileVersionMS.
 export const windowsChromeMajor = (image) => {
-  for (let key = image.indexOf(VERSION_RESOURCE_KEY); key >= 0; key = image.indexOf(VERSION_RESOURCE_KEY, key + 1)) {
+  for (
+    let key = image.indexOf(VERSION_RESOURCE_KEY);
+    key >= 0;
+    key = image.indexOf(VERSION_RESOURCE_KEY, key + 1)
+  ) {
     const fixed = key + 34;
     if (fixed + 12 <= image.length && image.readUInt32LE(fixed) === FIXED_FILE_INFO_SIGNATURE) {
       return image.readUInt16LE(fixed + 10);
@@ -82,9 +96,9 @@ export const windowsChromeMajor = (image) => {
 // Chrome 156 handles --version only on POSIX: chrome.exe ignores it and opens a
 // normal browser window, so on Windows the version comes from the executable.
 const chromeMajorVersion = async (binary) => {
-  if (process.platform === 'win32') return windowsChromeMajor(await fs.promises.readFile(binary));
-  const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 5_000 });
-  return Number.parseInt(stdout.match(/(\d+)\.\d+\.\d+\.\d+/)?.[1] ?? '', 10);
+  if (process.platform === "win32") return windowsChromeMajor(await fs.promises.readFile(binary));
+  const { stdout } = await promisify(execFile)(binary, ["--version"], { timeout: 5_000 });
+  return Number.parseInt(stdout.match(/(\d+)\.\d+\.\d+\.\d+/)?.[1] ?? "", 10);
 };
 
 const userAgentString = (platform, major) =>
@@ -103,11 +117,11 @@ const userAgentArgs = async (binary) => {
   }
 };
 
-const CLIENT_HINT_PLATFORMS = Object.freeze({ darwin: 'macOS', linux: 'Linux', win32: 'Windows' });
+const CLIENT_HINT_PLATFORMS = Object.freeze({ darwin: "macOS", linux: "Linux", win32: "Windows" });
 const CLIENT_HINT_ARCHITECTURES = Object.freeze({
-  arm64: { architecture: 'arm', bitness: '64' },
-  ia32: { architecture: 'x86', bitness: '32' },
-  x64: { architecture: 'x86', bitness: '64' },
+  arm64: { architecture: "arm", bitness: "64" },
+  ia32: { architecture: "x86", bitness: "32" },
+  x64: { architecture: "x86", bitness: "64" },
 });
 
 // With --user-agent, Chrome sends the high-entropy client hints empty, so a site that asks
@@ -116,29 +130,37 @@ const CLIENT_HINT_ARCHITECTURES = Object.freeze({
 // the same User-Agent through Emulation.setUserAgentOverride, with the metadata filled in
 // from the version Chrome reports. The platform version stays empty: Chrome derives it from
 // OS internals that the service cannot read the same way.
-export const userAgentOverride = ({ product, branded = false, platform = process.platform, arch = process.arch }) => {
+export const userAgentOverride = ({
+  product,
+  branded = false,
+  platform = process.platform,
+  arch = process.arch,
+}) => {
   const userAgentPlatform = USER_AGENT_PLATFORMS[platform];
   const hintPlatform = CLIENT_HINT_PLATFORMS[platform];
-  const fullVersion = String(product ?? '').match(/\/(\d+(?:\.\d+){3})$/)?.[1];
+  const fullVersion = String(product ?? "").match(/\/(\d+(?:\.\d+){3})$/)?.[1];
   if (!userAgentPlatform || !hintPlatform || !fullVersion) return null;
-  const major = fullVersion.split('.')[0];
+  const major = fullVersion.split(".")[0];
   if (!(Number(major) >= MINIMUM_CHROME_MAJOR_VERSION)) return null;
-  const names = ['Chromium', ...(branded ? ['Google Chrome'] : [])];
-  const { architecture = '', bitness = '' } = CLIENT_HINT_ARCHITECTURES[arch] ?? {};
+  const names = ["Chromium", ...(branded ? ["Google Chrome"] : [])];
+  const { architecture = "", bitness = "" } = CLIENT_HINT_ARCHITECTURES[arch] ?? {};
   return {
     userAgent: userAgentString(userAgentPlatform, major),
     userAgentMetadata: {
-      brands: [{ brand: 'Not-A.Brand', version: '99' }, ...names.map((brand) => ({ brand, version: major }))],
+      brands: [
+        { brand: "Not-A.Brand", version: "99" },
+        ...names.map((brand) => ({ brand, version: major })),
+      ],
       fullVersionList: [
-        { brand: 'Not-A.Brand', version: '99.0.0.0' },
+        { brand: "Not-A.Brand", version: "99.0.0.0" },
         ...names.map((brand) => ({ brand, version: fullVersion })),
       ],
       fullVersion,
       platform: hintPlatform,
-      platformVersion: '',
+      platformVersion: "",
       architecture,
       bitness,
-      model: '',
+      model: "",
       mobile: false,
       wow64: false,
     },
@@ -148,52 +170,69 @@ export const userAgentOverride = ({ product, branded = false, platform = process
 const isBrandedChrome = (binary) => /google[\\/ -]?chrome/i.test(binary);
 
 // Google Chrome 137 and newer ignore --load-extension; Chromium and Chrome for Testing still honor it.
-export const ignoresExtensionFlags = (versionText) => Number(/^Google Chrome (\d+)\./.exec(String(versionText).trim())?.[1]) >= 137;
+export const ignoresExtensionFlags = (versionText) =>
+  Number(/^Google Chrome (\d+)\./.exec(String(versionText).trim())?.[1]) >= 137;
 
 let warnedAboutBrandedChrome = false;
 
 const warnIfExtensionsIgnored = async (binary, log) => {
   // chrome.exe ignores --version and opens a window, so Windows is not checked.
-  if (warnedAboutBrandedChrome || process.platform === 'win32') return;
+  if (warnedAboutBrandedChrome || process.platform === "win32") return;
   try {
-    const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 5_000 });
+    const { stdout } = await promisify(execFile)(binary, ["--version"], { timeout: 5_000 });
     if (!ignoresExtensionFlags(stdout)) return;
     warnedAboutBrandedChrome = true;
-    log(`${stdout.trim()} ignores extensions loaded from config.extensions; set chromePath to a Chromium or Chrome for Testing build to use them.`);
+    log(
+      `${stdout.trim()} ignores extensions loaded from config.extensions; set chromePath to a Chromium or Chrome for Testing build to use them.`,
+    );
   } catch {}
 };
 
 // Chrome names an unpacked extension after its manifest key, or else after its absolute folder path.
 // As Chromium's ParsePEMKeyBytes does, a key in PEM armor counts only what lies between its header and footer.
-const keyBytes = (key) => Buffer.from(key.startsWith('-----BEGIN') ? /^-----BEGIN[\s\S]*?KEY-----([\s\S]*)-----END/.exec(key)?.[1] ?? '' : key, 'base64');
+const keyBytes = (key) =>
+  Buffer.from(
+    key.startsWith("-----BEGIN")
+      ? (/^-----BEGIN[\s\S]*?KEY-----([\s\S]*)-----END/.exec(key)?.[1] ?? "")
+      : key,
+    "base64",
+  );
 
 const extensionId = (folder, manifest) => {
-  const source = typeof manifest.key === 'string' ? keyBytes(manifest.key)
-    : process.platform === 'win32' ? Buffer.from(folder.replace(/^[a-z]:/, (drive) => drive.toUpperCase()), 'utf16le')
-      : Buffer.from(folder);
-  const hex = crypto.createHash('sha256').update(source).digest('hex').slice(0, 32);
-  return [...hex].map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('');
+  const source =
+    typeof manifest.key === "string"
+      ? keyBytes(manifest.key)
+      : process.platform === "win32"
+        ? Buffer.from(
+            folder.replace(/^[a-z]:/, (drive) => drive.toUpperCase()),
+            "utf16le",
+          )
+        : Buffer.from(folder);
+  const hex = crypto.createHash("sha256").update(source).digest("hex").slice(0, 32);
+  return [...hex].map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16))).join("");
 };
 
 const readExtension = (entry) => {
-  if (typeof entry !== 'string' || !path.isAbsolute(entry)) return { problem: 'it is not an absolute path' };
+  if (typeof entry !== "string" || !path.isAbsolute(entry))
+    return { problem: "it is not an absolute path" };
   let folder;
   try {
     folder = fs.realpathSync(entry);
-    if (!fs.statSync(folder).isDirectory()) return { problem: 'it is not a folder' };
+    if (!fs.statSync(folder).isDirectory()) return { problem: "it is not a folder" };
   } catch {
-    return { problem: 'it does not exist' };
+    return { problem: "it does not exist" };
   }
   // Chrome splits its extension list at commas.
-  if (folder.includes(',')) return { problem: 'Chrome cannot load a path that contains a comma' };
+  if (folder.includes(",")) return { problem: "Chrome cannot load a path that contains a comma" };
   let manifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
+    manifest = JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8"));
   } catch (error) {
-    if (error?.code === 'ENOENT') return { problem: 'it has no manifest.json' };
+    if (error?.code === "ENOENT") return { problem: "it has no manifest.json" };
   }
   // Chrome also reads manifests that JSON.parse rejects, such as ones with comments, so such a folder still loads; only its id is unknown.
-  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) return { folder, id: null };
+  if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest))
+    return { folder, id: null };
   return { folder, id: extensionId(folder, manifest) };
 };
 
@@ -203,32 +242,41 @@ const readExtension = (entry) => {
 export const extensionSetup = (entries, log = console.error) => {
   const extensions = entries.flatMap((entry) => {
     const { problem, ...extension } = readExtension(entry);
-    const name = typeof entry === 'string' && entry ? entry : JSON.stringify(entry);
+    const name = typeof entry === "string" && entry ? entry : JSON.stringify(entry);
     if (problem) {
       log(`Skipping extension ${name} from config.extensions: ${problem}.`);
       return [];
     }
-    if (!extension.id) log(`Loading extension ${name} from config.extensions without allowing it in chat pages: the service cannot read its manifest.json as a JSON object.`);
+    if (!extension.id)
+      log(
+        `Loading extension ${name} from config.extensions without allowing it in chat pages: the service cannot read its manifest.json as a JSON object.`,
+      );
     return [extension];
   });
   if (extensions.length === 0) return { args: [], preferences: null };
-  const folders = extensions.map(({ folder }) => folder).join(',');
+  const folders = extensions.map(({ folder }) => folder).join(",");
   const ids = extensions.flatMap(({ id }) => (id ? [id] : []));
   return {
     args: [`--disable-extensions-except=${folders}`, `--load-extension=${folders}`],
-    preferences: { extensions: { settings: Object.fromEntries(ids.map((id) => [id, { incognito: true }])) } },
+    preferences: {
+      extensions: { settings: Object.fromEntries(ids.map((id) => [id, { incognito: true }])) },
+    },
   };
 };
 
 const probeVersion = async (endpoint) => {
   const cdp = await connectCdp(endpoint, { commandTimeoutMs: 5_000 });
   try {
-    const version = await cdp.send('Browser.getVersion');
-    const match = `${version.product ?? ''} ${version.userAgent ?? ''}`.match(/(?:Chrome|Chromium)\/(\d+)/i);
-    if (!match) throw new Error('Chrome returned no recognizable major version');
+    const version = await cdp.send("Browser.getVersion");
+    const match = `${version.product ?? ""} ${version.userAgent ?? ""}`.match(
+      /(?:Chrome|Chromium)\/(\d+)/i,
+    );
+    if (!match) throw new Error("Chrome returned no recognizable major version");
     const major = Number.parseInt(match[1], 10);
     if (major < MINIMUM_CHROME_MAJOR_VERSION) {
-      throw new Error(`Chrome ${MINIMUM_CHROME_MAJOR_VERSION}+ is required, but Chrome ${major} was found`);
+      throw new Error(
+        `Chrome ${MINIMUM_CHROME_MAJOR_VERSION}+ is required, but Chrome ${major} was found`,
+      );
     }
     return { ...version, major };
   } finally {
@@ -236,7 +284,7 @@ const probeVersion = async (endpoint) => {
   }
 };
 
-const PROFILE_PREFIX = 'openchamber-server-browser-';
+const PROFILE_PREFIX = "openchamber-server-browser-";
 
 // On Windows the host's SIGTERM ends the service at once, so close() never
 // removes the profiles, with their cookies. At the next start, a profile whose
@@ -244,8 +292,14 @@ const PROFILE_PREFIX = 'openchamber-server-browser-';
 // sharing, so a profile whose lockfile cannot be deleted is in use and stays.
 // Another service instance creates its profile before its Chrome takes the
 // lockfile, so a profile created within `minAgeMs` stays too.
-export const removeAbandonedProfiles = async ({ platform = process.platform, root = os.tmpdir(), files = fs.promises, now = Date.now(), minAgeMs = 60_000 } = {}) => {
-  if (platform !== 'win32') return [];
+export const removeAbandonedProfiles = async ({
+  platform = process.platform,
+  root = os.tmpdir(),
+  files = fs.promises,
+  now = Date.now(),
+  minAgeMs = 60_000,
+} = {}) => {
+  if (platform !== "win32") return [];
   const removed = [];
   let entries;
   try {
@@ -259,7 +313,7 @@ export const removeAbandonedProfiles = async ({ platform = process.platform, roo
     try {
       const { birthtimeMs } = await files.stat(directory);
       if (now - birthtimeMs < minAgeMs) continue;
-      await files.rm(path.join(directory, 'lockfile'), { force: true });
+      await files.rm(path.join(directory, "lockfile"), { force: true });
       await files.rm(directory, { recursive: true, force: true });
       removed.push(directory);
     } catch {}
@@ -267,7 +321,12 @@ export const removeAbandonedProfiles = async ({ platform = process.platform, roo
   return removed;
 };
 
-export const createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15_000 } = {}) => {
+export const createChromeProcess = ({
+  chromePath = null,
+  extensions = [],
+  noSandbox = false,
+  startupTimeoutMs = 15_000,
+} = {}) => {
   let launchPromise = null;
   let child = null;
   let profileDir = null;
@@ -284,15 +343,20 @@ export const createChromeProcess = ({ chromePath = null, extensions = [], noSand
 
   const killChild = () => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    if (process.platform !== 'win32' && Number.isInteger(child.pid)) {
-      try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+    if (process.platform !== "win32" && Number.isInteger(child.pid)) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {}
     }
-    try { child.kill('SIGKILL'); } catch {}
+    try {
+      child.kill("SIGKILL");
+    } catch {}
   };
 
   const waitForExit = (processToWait) => {
-    if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
-    return new Promise((resolve) => processToWait.once('exit', resolve));
+    if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null)
+      return Promise.resolve();
+    return new Promise((resolve) => processToWait.once("exit", resolve));
   };
 
   const launch = async () => {
@@ -302,81 +366,95 @@ export const createChromeProcess = ({ chromePath = null, extensions = [], noSand
     const userAgent = await userAgentArgs(binary);
     const extension = extensionSetup(extensions);
     if (extension.preferences) {
-      await fs.promises.mkdir(path.join(profileDir, 'Default'));
-      await fs.promises.writeFile(path.join(profileDir, 'Default', 'Preferences'), JSON.stringify(extension.preferences));
+      await fs.promises.mkdir(path.join(profileDir, "Default"));
+      await fs.promises.writeFile(
+        path.join(profileDir, "Default", "Preferences"),
+        JSON.stringify(extension.preferences),
+      );
       await warnIfExtensionsIgnored(binary, console.error);
     }
-    if (closed) throw new Error('Chrome launch was cancelled');
-    child = spawn(binary, [
-      '--headless=new',
-      // Headless mode sets navigator.webdriver, which Google sign-in also refuses.
-      '--disable-blink-features=AutomationControlled',
-      ...userAgent,
-      '--webrtc-ip-handling-policy=disable_non_proxied_udp',
-      '--remote-debugging-port=0',
-      '--remote-debugging-address=127.0.0.1',
-      `--user-data-dir=${profileDir}`,
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-background-networking',
-      '--disable-component-update',
-      '--disable-sync',
-      '--password-store=basic',
-      ...(noSandbox ? ['--no-sandbox'] : []),
-      ...extension.args,
-      'about:blank',
-    ], {
-      env: { ...process.env },
-      stdio: ['ignore', 'ignore', 'pipe'],
-      detached: process.platform !== 'win32',
-      windowsHide: true,
-    });
+    if (closed) throw new Error("Chrome launch was cancelled");
+    child = spawn(
+      binary,
+      [
+        "--headless=new",
+        // Headless mode sets navigator.webdriver, which Google sign-in also refuses.
+        "--disable-blink-features=AutomationControlled",
+        ...userAgent,
+        "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--remote-debugging-port=0",
+        "--remote-debugging-address=127.0.0.1",
+        `--user-data-dir=${profileDir}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--password-store=basic",
+        ...(noSandbox ? ["--no-sandbox"] : []),
+        ...extension.args,
+        "about:blank",
+      ],
+      {
+        env: { ...process.env },
+        stdio: ["ignore", "ignore", "pipe"],
+        detached: process.platform !== "win32",
+        windowsHide: true,
+      },
+    );
     // Chrome's stderr while it starts says why it could not; later output is drained and dropped.
     // The sandbox line comes before stack traces that can push it out of the tail, so it is noted as it passes.
-    let stderr = '';
+    let stderr = "";
     let sandboxFailed = false;
-    child.stderr.on('data', (chunk) => {
+    child.stderr.on("data", (chunk) => {
       if (result) return;
       stderr = `${stderr}${chunk}`.slice(-4_096);
       sandboxFailed ||= SANDBOX_FAILURE.test(stderr);
     });
     // Chrome's helpers can hold the pipe open, which must not keep the service running.
     child.stderr.unref();
-    const stderrClosed = new Promise((resolve) => child.stderr.once('close', resolve));
+    const stderrClosed = new Promise((resolve) => child.stderr.once("close", resolve));
     let exitError = null;
-    child.once('error', (error) => { exitError = new Error(`Chrome failed to spawn: ${error.message}`); });
-    child.once('exit', (code, signal) => {
+    child.once("error", (error) => {
+      exitError = new Error(`Chrome failed to spawn: ${error.message}`);
+    });
+    child.once("exit", (code, signal) => {
       if (closed) return;
-      if (!result) exitError = new Error(`Chrome exited during startup (code ${code ?? 'null'}, signal ${signal ?? 'none'})`);
+      if (!result)
+        exitError = new Error(
+          `Chrome exited during startup (code ${code ?? "null"}, signal ${signal ?? "none"})`,
+        );
       else for (const listener of exitListeners) listener({ code, signal });
     });
 
     const deadline = Date.now() + startupTimeoutMs;
-    const activePortPath = path.join(profileDir, 'DevToolsActivePort');
+    const activePortPath = path.join(profileDir, "DevToolsActivePort");
     let endpoint = null;
     while (!endpoint && Date.now() < deadline) {
-      if (closed) throw new Error('Chrome launch was cancelled');
+      if (closed) throw new Error("Chrome launch was cancelled");
       if (exitError) {
         // Chrome's last words can still be in the pipe when its exit is seen.
         await Promise.race([stderrClosed, wait(500)]);
-        throw sandboxFailed ? new PhraseError('error.chromeSandbox') : exitError;
+        throw sandboxFailed ? new PhraseError("error.chromeSandbox") : exitError;
       }
       try {
-        endpoint = parseEndpoint(await fs.promises.readFile(activePortPath, 'utf8'));
+        endpoint = parseEndpoint(await fs.promises.readFile(activePortPath, "utf8"));
       } catch {}
       if (!endpoint) await wait(40);
     }
-    if (!endpoint) throw new Error('Timed out waiting for Chrome DevTools readiness');
+    if (!endpoint) throw new Error("Timed out waiting for Chrome DevTools readiness");
     const version = await probeVersion(endpoint);
-    if (closed) throw new Error('Chrome launch was cancelled');
-    const override = userAgent.length ? userAgentOverride({ product: version.product, branded: isBrandedChrome(binary) }) : null;
+    if (closed) throw new Error("Chrome launch was cancelled");
+    const override = userAgent.length
+      ? userAgentOverride({ product: version.product, branded: isBrandedChrome(binary) })
+      : null;
     result = { endpoint, version, userAgentOverride: override, process: child, profileDir };
     return result;
   };
 
   return {
     ensure() {
-      if (closed) return Promise.reject(new Error('Chrome process manager is closed'));
+      if (closed) return Promise.reject(new Error("Chrome process manager is closed"));
       if (result) return Promise.resolve(result);
       if (!launchPromise) {
         launchPromise = launch().catch(async (error) => {

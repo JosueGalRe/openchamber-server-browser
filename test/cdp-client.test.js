@@ -1,18 +1,19 @@
-import assert from 'node:assert/strict';
-import net from 'node:net';
-import test from 'node:test';
-import { connectCdp } from '../src/cdp-client.js';
+import assert from "node:assert/strict";
+import net from "node:net";
+import test from "node:test";
+import { connectCdp } from "../src/cdp-client.js";
 
-const listen = (server) => new Promise((resolve, reject) => {
-  server.once('error', reject);
-  server.listen(0, '127.0.0.1', () => resolve(server.address().port));
-});
+const listen = (server) =>
+  new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server.address().port));
+  });
 
-test('bounds a WebSocket peer that accepts TCP without completing the handshake', async (context) => {
+test("bounds a WebSocket peer that accepts TCP without completing the handshake", async (context) => {
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
-    socket.once('close', () => sockets.delete(socket));
+    socket.once("close", () => sockets.delete(socket));
   });
   const port = await listen(server);
   context.after(() => {

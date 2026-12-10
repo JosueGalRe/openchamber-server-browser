@@ -12,14 +12,12 @@ Private and loopback destinations are blocked unless you allow them. List the ex
 
 ```json
 {
-  "allowedOrigins": [
-    "http://127.0.0.1:3000",
-    "http://localhost:3000"
-  ]
+  "allowedOrigins": ["http://127.0.0.1:3000", "http://localhost:3000"]
 }
 ```
 
 Origin grants work as follows:
+
 - They distinguish HTTP from HTTPS and include WebSocket traffic on the same host and port.
 - They match the host name in the address, not what it resolves to. A domain that resolves or rebinds to a granted address cannot reach it, and an alias such as `myapp.test` needs its own entry.
 - `localhost` also uses the grants for `127.0.0.1` and `[::1]`, because the service resolves it itself.
@@ -33,9 +31,7 @@ For several machines or many ports, list a private IPv4 block in `allowedNetwork
 
 ```json
 {
-  "allowedNetworks": [
-    { "cidr": "192.168.1.0/24", "ports": [3000, "5173-5199", 8080] }
-  ]
+  "allowedNetworks": [{ "cidr": "192.168.1.0/24", "ports": [3000, "5173-5199", 8080] }]
 }
 ```
 
@@ -60,6 +56,7 @@ To reach development servers without listing them, set `"discoverDevServers": tr
 Link-local, cloud metadata, CGNAT, IPv6 transition, and reserved ranges stay blocked even when listed.
 
 A blocked plain-HTTP address opens a page that:
+
 - names the origin;
 - gives the path of `config.json` and the entry to add;
 - for a loopback address, says whether discovery is off or found no eligible server.
@@ -95,6 +92,7 @@ Use a full Chrome or Chromium build. `chrome-headless-shell` lacks the DevTools 
 ## Chrome's sandbox
 
 On Linux, Chrome refuses to start where it cannot build its sandbox. When its output says so, the browser fails to open with "Chrome could not start its sandbox". That happens:
+
 - in a container, such as a dev container, that lacks the user namespaces the sandbox needs;
 - under a seccomp profile that blocks them;
 - on a host whose AppArmor blocks unprivileged user namespaces, such as Ubuntu 23.10 or later, for a Chromium not installed from the distribution's package;
@@ -126,6 +124,7 @@ To run unpacked Chrome extensions in every browser the service starts, list thei
 - **Every page.** Chrome treats the browser contexts that hold a chat's pages as incognito, so the service allows each extension there, except as listed under the limits below. Each browser gets a new profile, so an extension's settings and data last only as long as that browser.
 
 Limits:
+
 - The folder must be writable: Chromium writes an extension's indexed blocking rules into it.
 - An extension whose manifest sets `"incognito": "not_allowed"` loads but does not run in chat pages.
 - If the service cannot read `manifest.json` as a JSON object, for example because it contains comments, it logs this and passes the folder to Chrome without allowing the extension in chat pages.
@@ -134,6 +133,7 @@ Limits:
 For example, to block ads and trackers with uBlock Origin Lite, download `uBOLite_<version>.chromium.zip` from its [official releases](https://github.com/uBlockOrigin/uBOL-home/releases), unpack it into a folder, and list that folder.
 
 An extension weakens the isolation described in [Security](security.md):
+
 - It can read and change every page the agent or a viewer opens, including signed-in sessions.
 - Its background worker in Chrome's default context does not go through the egress policy, so it can reach private and loopback addresses that pages cannot.
 

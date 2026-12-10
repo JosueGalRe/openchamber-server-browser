@@ -22,6 +22,7 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
   3. otherwise the tab selected in the dock.
 
   An id this browser did not issue is refused rather than applied to another tab.
+
 - **Opening a tab.** `browser.open` without a `tabId` opens a background tab, unless the visible tab is still blank, and returns that tab's id.
 - **Closing a tab.** `browser.close` closes a tab the agent opened, its most recent one without a `tabId`, and refuses tabs the viewer or a page opened.
 - **Settling.** `browser.open` reports `settled: true` only once the page has loaded and then gone quiet: no new resource and no DOM tree or text change for 500 ms, waiting at most 5 seconds. `browser.capture` waits the same way for at most 3 seconds.
@@ -49,6 +50,7 @@ The first scope becomes visible automatically, and when the visible scope closes
 ## The panel
 
 The dock above the picture holds:
+
 - a session picker and **Open for this chat**;
 - page tabs;
 - the address field, back, forward, and reload or stop;
@@ -105,6 +107,7 @@ The `</>` button opens Chrome's own DevTools for the visible tab in place of the
 ## Browser inspector and page problems
 
 **Browser inspector**, under **Extension pages** in OpenChamber's sidebar, captures the visible tab's console messages and network requests while it is open:
+
 - up to 300 console rows, 200 requests, and 2 MiB;
 - request details, and bodies up to 8,000 characters on demand;
 - `[REDACTED]` in place of query parameters, headers, and JSON or form fields with credential-like names;
@@ -115,6 +118,7 @@ The dock's error and warning count opens a list of the visible tab's latest 50 e
 ## Work Status
 
 A chat's **Work Status** panel has a Server Browser section. OpenChamber draws it from what the service reports every five seconds:
+
 - **Chrome**: the memory of every server browser, across all projects, with a chart of the last half hour.
 - **One line per browser in the project**:
   - the visible tab's title;
@@ -125,6 +129,7 @@ A chat's **Work Status** panel has a Server Browser section. OpenChamber draws i
 - **Close**: stops that browser after a second, confirming click, even in the middle of an agent action, which then fails. Its tabs, cookies, and sign-ins go with it.
 
 How it behaves:
+
 - **Project, not chat.** OpenChamber tells the section which project the chat is in, not which chat, so the section lists every browser in the project.
 - **Memory.** Resident sizes would count the Chromium code that all of Chrome's processes share once per process, about three times the real figure.
   - On macOS the service reads the physical footprint Activity Monitor shows, with `top`. That costs about half a second of CPU, so it samples every 30 seconds, and again when a browser opens or closes.

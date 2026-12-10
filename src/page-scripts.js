@@ -106,8 +106,9 @@ const HELPERS = `
 
 export const wrapPageScript = (body) => `(() => {\n${HELPERS}\n${body}\n})()`;
 
-export const buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
-  var scopeSelector = ${JSON.stringify(selector ?? '')};
+export const buildSnapshotScript = ({ selector } = {}) =>
+  wrapPageScript(`
+  var scopeSelector = ${JSON.stringify(selector ?? "")};
   var root = document;
   if (scopeSelector) {
     try { root = document.querySelector(scopeSelector); }
@@ -164,9 +165,10 @@ export const buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
   return result;
 `);
 
-export const buildClickScript = ({ selector, text }) => wrapPageScript(`
-  var selector = ${JSON.stringify(selector ?? '')};
-  var labelText = ${JSON.stringify(text ?? '')};
+export const buildClickScript = ({ selector, text }) =>
+  wrapPageScript(`
+  var selector = ${JSON.stringify(selector ?? "")};
+  var labelText = ${JSON.stringify(text ?? "")};
   var target = null;
   if (selector) {
     try { target = document.querySelector(selector); }
@@ -212,7 +214,8 @@ export const buildClickScript = ({ selector, text }) => wrapPageScript(`
   })();
 `);
 
-export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
+export const buildTypeScript = ({ selector, value, submit }) =>
+  wrapPageScript(`
   var selector = ${JSON.stringify(selector)};
   var value = ${JSON.stringify(value)};
   var target = null;
@@ -231,7 +234,7 @@ export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
   }
   target.dispatchEvent(new Event('input', { bubbles: true }));
   target.dispatchEvent(new Event('change', { bubbles: true }));
-  if (${submit ? 'true' : 'false'}) {
+  if (${submit ? "true" : "false"}) {
     var event = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true };
     target.dispatchEvent(new KeyboardEvent('keydown', event));
     target.dispatchEvent(new KeyboardEvent('keyup', event));
@@ -242,12 +245,12 @@ export const buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
 
 // Every refusal happens before the selection changes, so a failed select leaves the page as it was.
 export const buildSelectScript = ({ selector, label, value }) => {
-  const byLabel = typeof label === 'string';
-  const criterion = byLabel === (typeof value === 'string') ? '' : byLabel ? 'label' : 'value';
+  const byLabel = typeof label === "string";
+  const criterion = byLabel === (typeof value === "string") ? "" : byLabel ? "label" : "value";
   return wrapPageScript(`
-  var selector = ${JSON.stringify(selector ?? '')};
+  var selector = ${JSON.stringify(selector ?? "")};
   var criterion = ${JSON.stringify(criterion)};
-  var wanted = ${JSON.stringify(byLabel ? label : value ?? '')};
+  var wanted = ${JSON.stringify(byLabel ? label : (value ?? ""))};
   if (!criterion) return { ok: false, error: 'browser.select requires exactly one of label or value' };
   var target = null;
   try { target = document.querySelector(selector); }
