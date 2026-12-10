@@ -35,7 +35,8 @@ const createTab = (targetId, sessionId, openerId) => ({
   navigationStale: false,
   navigationTimer: null,
   problems: [],
-  // A sign-in the page asked for and the service could not give, for the agent.
+  // A sign-in the page asked for and the service could not give, for the agent,
+  // kept while the tab shows the refusal page that came with it.
   authNotice: null,
   // Requests that got stored credentials; a second challenge means they were refused.
   authAnswered: new Set(),
@@ -230,7 +231,9 @@ export const createBrowserRuntime = ({
     },
     clearConsoleProblems(targetId = activeTargetId) {
       const current = tabs.get(targetId);
-      if (current) current.problems.length = 0;
+      if (!current) return;
+      current.problems.length = 0;
+      current.authNotice = null;
     },
   };
 
@@ -480,6 +483,8 @@ export const createBrowserRuntime = ({
       const intake = basicAuth.challenge(origin);
       current.authNotice = {
         origin,
+        // The refusal page commits next, and the notice stays with it.
+        refusal: true,
         message: authNoticeText({
           // The command names the origin as the store keeps it.
           origin: intake?.origin ?? origin,
@@ -520,11 +525,8 @@ export const createBrowserRuntime = ({
         current.problems.length = 0;
         contextMenu.forget(current.sessionId);
         current.url = event.params.frame.url;
-        let origin = null;
-        try {
-          origin = new URL(current.url).origin;
-        } catch {}
-        if (current.authNotice && current.authNotice.origin !== origin) current.authNotice = null;
+        if (current.authNotice?.refusal) current.authNotice.refusal = false;
+        else current.authNotice = null;
         void refreshNavigation(current);
       }
       current.compatibility.frameNavigated(event.params.frame.id);

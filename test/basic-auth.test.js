@@ -446,3 +446,49 @@ test(
     );
   },
 );
+
+test(
+  "drops the sign-in notice once the tab shows another page of the site",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    const server = http.createServer((request, response) => {
+      response.writeHead(request.url === "/public" ? 200 : 401, {
+        "www-authenticate": 'Basic realm="x"',
+        "content-type": "text/html",
+      });
+      response.end(request.url === "/public" ? "<title>Public</title>" : "<title>Denied</title>");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    context.onTestFinished(() => new Promise((resolve) => server.close(resolve)));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const store = createBasicAuthStore({ handover: true });
+    store.setIntakeBase("http://127.0.0.1:9");
+    const runtime = createBrowserRuntime({
+      chromePath,
+      allowedOrigins: [origin],
+      basicAuth: store.scope(),
+    });
+    context.onTestFinished(() => runtime.close());
+    const signIn = (result) =>
+      (result.consoleProblems ?? []).filter((problem) => problem.source === "http-auth");
+
+    const denied = await runtime.perform("browser.open", { url: `${origin}/` });
+    assert.equal(signIn(denied).length, 1);
+    const tabId = denied.tabId;
+    const opened = await runtime.perform("browser.open", { url: `${origin}/public`, tabId });
+    assert.equal(opened.title, "Public");
+    assert.deepEqual(signIn(await runtime.perform("browser.snapshot", { tabId })), []);
+
+    assert.equal(
+      signIn(await runtime.perform("browser.open", { url: `${origin}/`, tabId })).length,
+      1,
+    );
+    const back = await runtime.perform("browser.back", { tabId });
+    assert.equal(back.title, "Public");
+    assert.deepEqual(
+      signIn(await runtime.perform("browser.snapshot", { tabId })),
+      [],
+      "a navigation the agent did not open drops it too",
+    );
+  },
+);

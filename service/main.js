@@ -8794,7 +8794,9 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		},
 		clearConsoleProblems(targetId = activeTargetId) {
 			const current = tabs.get(targetId);
-			if (current) current.problems.length = 0;
+			if (!current) return;
+			current.problems.length = 0;
+			current.authNotice = null;
 		}
 	};
 	const pageOf = (current) => ({
@@ -8997,6 +8999,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			const intake = basicAuth.challenge(origin);
 			current.authNotice = {
 				origin,
+				refusal: true,
 				message: authNoticeText({
 					origin: intake?.origin ?? origin,
 					intakeUrl: intake?.url ?? null,
@@ -9030,11 +9033,8 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 				current.problems.length = 0;
 				contextMenu.forget(current.sessionId);
 				current.url = event.params.frame.url;
-				let origin = null;
-				try {
-					origin = new URL(current.url).origin;
-				} catch {}
-				if (current.authNotice && current.authNotice.origin !== origin) current.authNotice = null;
+				if (current.authNotice?.refusal) current.authNotice.refusal = false;
+				else current.authNotice = null;
 				refreshNavigation(current);
 			}
 			current.compatibility.frameNavigated(event.params.frame.id);
