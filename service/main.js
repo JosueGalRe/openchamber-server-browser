@@ -7117,27 +7117,36 @@ var waitForExit = (processToWait) => {
 	if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
 	return new Promise((resolve) => processToWait.once("exit", resolve));
 };
+var running = (pid) => {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
 var closeStrayChrome = async (directory) => {
 	const lock = path.join(directory, "SingletonLock");
 	const pid = Number(/-(\d+)$/.exec(await fs.promises.readlink(lock).catch(() => ""))?.[1]);
-	const alive = pid > 0 ? async () => {
-		try {
-			process.kill(pid, 0);
-			return true;
-		} catch {
-			return false;
-		}
-	} : () => fs.promises.lstat(lock).then(() => true, () => false);
-	const endpoint = !(pid > 0) || await alive() ? parseEndpoint(await fs.promises.readFile(path.join(directory, "DevToolsActivePort"), "utf8").catch(() => "")) : null;
+	const endpoint = !(pid > 0) || running(pid) ? parseEndpoint(await fs.promises.readFile(path.join(directory, "DevToolsActivePort"), "utf8").catch(() => "")) : null;
 	const cdp = endpoint ? await connectCdp(endpoint, {
 		handshakeTimeoutMs: 500,
 		commandTimeoutMs: 500
 	}).catch(() => null) : null;
 	if (cdp) {
+		const { processInfo } = await cdp.send("SystemInfo.getProcessInfo").catch(() => null) ?? {};
+		const pids = processInfo?.map(({ id }) => id) ?? (pid > 0 ? [pid] : []);
 		await cdp.send("Browser.close").catch(() => {});
 		cdp.close();
-		const deadline = Date.now() + 2e3;
-		while (Date.now() < deadline && await alive()) await wait(50);
+		const stopped = async (milliseconds) => {
+			const deadline = Date.now() + milliseconds;
+			while (Date.now() < deadline && pids.some(running)) await wait(50);
+		};
+		await stopped(2e3);
+		for (const id of pids.filter(running)) try {
+			process.kill(id, "SIGKILL");
+		} catch {}
+		await stopped(1e3);
 	}
 	await fs.promises.rm(path.join(directory, "DevToolsActivePort"), { force: true });
 };

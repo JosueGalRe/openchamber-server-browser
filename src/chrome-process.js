@@ -341,31 +341,25 @@ const waitForExit = (processToWait) => {
   return new Promise((resolve) => processToWait.once("exit", resolve));
 };
 
+const running = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // A Chrome the service could not stop, as when the host killed the service,
-// still holds a kept profile, and Chrome refuses a second one on it. Three
-// seconds at most, which still leaves a launch inside an agent request.
+// still holds a kept profile, and Chrome refuses a second one on it. Four and
+// a half seconds at most, which still leaves a launch inside an agent request.
 export const closeStrayChrome = async (directory) => {
-  // Chrome names itself in the lock as host-pid, and writes its session until it exits.
+  // On Linux and macOS, Chrome names itself in the lock as host-pid.
   const lock = path.join(directory, "SingletonLock");
   const pid = Number(/-(\d+)$/.exec(await fs.promises.readlink(lock).catch(() => ""))?.[1]);
-  const alive =
-    pid > 0
-      ? async () => {
-          try {
-            process.kill(pid, 0);
-            return true;
-          } catch {
-            return false;
-          }
-        }
-      : () =>
-          fs.promises.lstat(lock).then(
-            () => true,
-            () => false,
-          );
   // A lock naming a Chrome that has stopped is one the next Chrome takes over.
   const endpoint =
-    !(pid > 0) || (await alive())
+    !(pid > 0) || running(pid)
       ? parseEndpoint(
           await fs.promises
             .readFile(path.join(directory, "DevToolsActivePort"), "utf8")
@@ -378,10 +372,23 @@ export const closeStrayChrome = async (directory) => {
       )
     : null;
   if (cdp) {
+    // Chrome's processes write the profile, and on Windows hold its files, until they exit.
+    // There the profile names no pid, so Chrome lists them.
+    const { processInfo } = (await cdp.send("SystemInfo.getProcessInfo").catch(() => null)) ?? {};
+    const pids = processInfo?.map(({ id }) => id) ?? (pid > 0 ? [pid] : []);
     await cdp.send("Browser.close").catch(() => {});
     cdp.close();
-    const deadline = Date.now() + 2_000;
-    while (Date.now() < deadline && (await alive())) await wait(50);
+    const stopped = async (milliseconds) => {
+      const deadline = Date.now() + milliseconds;
+      while (Date.now() < deadline && pids.some(running)) await wait(50);
+    };
+    await stopped(2_000);
+    for (const id of pids.filter(running)) {
+      try {
+        process.kill(id, "SIGKILL");
+      } catch {}
+    }
+    await stopped(1_000);
   }
   // A port file from an earlier Chrome would read as this launch's.
   await fs.promises.rm(path.join(directory, "DevToolsActivePort"), { force: true });
