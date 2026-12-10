@@ -44,6 +44,9 @@ for (const [network, prefix] of [
 ])
   PRIVATE_V4.addSubnet(network, prefix, "ipv4");
 PRIVATE_V6.addAddress("::1", "ipv6");
+const LOOPBACK_BLOCK = new net.BlockList();
+LOOPBACK_BLOCK.addSubnet("127.0.0.0", 8, "ipv4");
+LOOPBACK_BLOCK.addAddress("::1", "ipv6");
 
 const normalizeHost = (host) =>
   String(host || "")
@@ -87,6 +90,15 @@ const hasGrant = (grants, hostname, address, port, protocol) =>
       return (
         grant.ports.some(([first, last]) => port >= first && port <= last) &&
         grant.block.check(address, familyOf(address))
+      );
+    }
+    // A domain grant covers the domain and every name under it, by name like a
+    // host grant. Loopback stays with allowedOrigins.
+    if (grant.domain) {
+      return (
+        grant.ports.some(([first, last]) => port >= first && port <= last) &&
+        (hostname === grant.domain || hostname.endsWith(`.${grant.domain}`)) &&
+        !LOOPBACK_BLOCK.check(address, familyOf(address))
       );
     }
     const host = normalizeHost(grant.host);
@@ -222,7 +234,7 @@ const deniedPage = (
 <p>${shownOrigin} points to the machine running OpenChamber or its local network. Server Browser blocks private and loopback addresses until you allow them, so pages and agents cannot reach those services without permission.</p>
 <p>To allow it, add the origin to <code>allowedOrigins</code> in ${configFile} and restart the extension:</p>
 <pre>${escapeHtml(`{\n  "allowedOrigins": [${JSON.stringify(origin)}]\n}`)}</pre>
-<p>For several machines or ports, add a private CIDR block and its ports to <code>allowedNetworks</code> instead.</p>
+<p>For several machines or ports, add a private CIDR block and its ports to <code>allowedNetworks</code>, or an internal domain and its ports to <code>allowedDomains</code>, instead.</p>
 ${discovery}
 <p class="note"><code>localhost</code> and private addresses resolve on the machine running OpenChamber, not on your device.</p>`,
         ]

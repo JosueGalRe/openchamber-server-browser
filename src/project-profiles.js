@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { closeStrayChrome, createChromeProcess } from "./chrome-process.js";
-import { networkGrants, originGrants } from "./config.js";
+import { domainGrants, networkGrants, originGrants } from "./config.js";
 import { createPolicyProxy } from "./policy-proxy.js";
 
 // The native call also gives a folder's name the case it has on disk, as on macOS.
@@ -65,10 +65,15 @@ export const createProjectProfiles = ({
   noSandbox = false,
   allowedOrigins = [],
   allowedNetworks = [],
+  allowedDomains = [],
   configPath = null,
   devServers = null,
 }) => {
-  const grants = [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)];
+  const grants = [
+    ...originGrants(allowedOrigins),
+    ...networkGrants(allowedNetworks),
+    ...domainGrants(allowedDomains),
+  ];
   const projects = new Map();
   let closed = false;
   // A launch waits for the project's last Chrome to stop and for a Forget.

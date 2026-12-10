@@ -10,6 +10,7 @@ The service uses OpenChamber's authenticated loopback protocol.
 - **Egress policy.** Every scope's browser traffic goes through the service's egress policy (see [Configuration](configuration.md)).
 - **Extensions.** A loaded extension's own background worker is the exception: its traffic is not filtered, so loaded extensions are trusted code (see `extensions` in [Configuration](configuration.md#extensions)). With [project profiles](#project-profiles) on, it is filtered too.
 - **Local-origin grants** belong to the installation, not to a project or chat. They apply until configuration changes and the service restarts.
+- **Domain grants** (`allowedDomains`) match the requested name and its subdomains on the listed ports, never a loopback address. They trust the domain's DNS: a name added under it can point at any private address.
 
 ## Chrome's sandbox
 
