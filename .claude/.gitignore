@@ -1,0 +1,4 @@
+# Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+# skills/ is pnpm's: links into node_modules to the agent skills the stack's
+# packages ship (skills in pnpm-workspace.yaml), and its own .gitignore of them.
+/skills/
