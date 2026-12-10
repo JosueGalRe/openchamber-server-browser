@@ -155,6 +155,10 @@ test(
     });
     assert.equal(typed.frame, key);
     assert.equal(typed.selector, `${partner.selector} >> #user`);
+    const scrolled = await runtime.perform("browser.scroll", {
+      selector: `${partner.selector} >> #user`,
+    });
+    assert.equal(scrolled.scrolledTo, `${partner.selector} >> #user`);
     await runtime.perform("browser.select", {
       selector: `${partner.selector} >> #role`,
       label: "Writer",
@@ -372,5 +376,67 @@ test(
       runtime.perform("browser.click", { selector: `${covered} >> #target` }),
       /The element is covered by /,
     );
+  },
+);
+
+// Three stacked buttons, so a click at a stale point lands on a decoy.
+const stacked = `${flat}${["decoy", "target", "decoy2"].map((id) => `<button id="${id}" style="display: block; width: 200px; height: 40px">${id}</button>`).join("")}${noteClicks}`;
+
+test(
+  "never clicks elsewhere in a same-site frame that slides in on its page",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given a same-site frame in a modal that slides up when the page's Open is clicked.
+    const runtime = await servePages(context, {
+      "/": `${flat}<button id="open" onclick="document.querySelector('#modal').style.transform = 'translateY(0)'">Open</button>
+        <div id="modal" style="position: fixed; left: 0; top: 100px; transition: transform 0.3s linear; transform: translateY(400px)">
+        <iframe src="/frame" width="300" height="200"></iframe></div>`,
+      "/frame": stacked,
+    });
+    const frame = (await runtime.perform("browser.snapshot", {})).frames[0].selector;
+
+    // When the agent opens the modal and at once clicks the frame's target,
+    // then the click lands on the target or fails as still moving, never on a decoy.
+    await runtime.perform("browser.click", { selector: "#open" });
+    const clicked = await runtime
+      .perform("browser.click", { selector: `${frame} >> #target` })
+      .then(
+        () => "clicked",
+        (error) => error.message,
+      );
+    const { text } = await runtime.perform("browser.snapshot", { selector: `${frame} >> #out` });
+    assert.ok(
+      (clicked === "clicked" && text === "target by hand;") ||
+        (clicked === "The element is still moving" && text === ""),
+      `${clicked}; the frame took ${text || "nothing"}`,
+    );
+  },
+);
+
+test(
+  "clicks in frames below the fold of a page that scrolls smoothly",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given a same-site and a cross-site frame far down a page with scroll-behavior: smooth.
+    const runtime = await servePages(context, {
+      "/": (
+        sites,
+      ) => `<style>html { scroll-behavior: smooth } body { margin: 0 } iframe { border: 0; display: block }</style>
+        <div style="height: 4000px"></div><iframe src="/frame" width="300" height="200"></iframe>
+        <div style="height: 4000px"></div><iframe src="${sites.other}/frame" width="300" height="200"></iframe>
+        <div style="height: 4000px"></div>`,
+      "/frame": stacked,
+    });
+    const { frames } = await runtime.perform("browser.snapshot", {});
+    assert.equal(frames.length, 2);
+
+    // When the agent clicks each frame's target, then each takes its click.
+    for (const { selector } of frames) {
+      await runtime.perform("browser.click", { selector: `${selector} >> #target` });
+      const { text } = await runtime.perform("browser.snapshot", {
+        selector: `${selector} >> #out`,
+      });
+      assert.equal(text, "target by hand;", selector);
+    }
   },
 );

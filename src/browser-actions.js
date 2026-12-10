@@ -112,7 +112,7 @@ const runFrameScript = async (page, frame, expression, signal) => {
 };
 
 // Result fields that name an element by selector, for the frame prefix.
-const SELECTOR_FIELDS = ["selector", "clicked"];
+const SELECTOR_FIELDS = ["selector", "clicked", "scrolledTo"];
 
 const inFrame = (frame, data) => {
   const result = { ...data, frame: frame.key };

@@ -2371,6 +2371,20 @@ var HELPERS = `
     var text = (element.innerText || element.textContent || '').replace(/\\s+/g, ' ').trim();
     return text || String(element.getAttribute('value') || '').trim();
   };
+  // The service clicks with real input where an element shows, so it waits
+  // for the element to stop moving. A hidden tab paints no frames; the timer
+  // stands in for them.
+  var stopsMoving = async function (element) {
+    var box = function () { var r = element.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); };
+    var previous = box();
+    for (var attempt = 0; attempt < 10; attempt += 1) {
+      await new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); setTimeout(resolve, 50); });
+      var current = box();
+      if (current === previous) return true;
+      previous = current;
+    }
+    return false;
+  };
   var findByText = function (needle) {
     var wanted = String(needle).replace(/\\s+/g, ' ').trim().toLowerCase();
     var nodes = document.querySelectorAll('a, button, [role="button"], [role="link"], input[type="submit"], input[type="button"], summary, label');
@@ -2458,23 +2472,9 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
   }
   if (target.disabled === true) return { ok: false, error: 'Element is disabled' };
   if (target instanceof HTMLSelectElement) return { ok: false, error: 'Use browser.select to choose an option of a native select' };
-  target.scrollIntoView({ block: 'center', inline: 'center' });
-  // The service clicks with real input where the element shows, so it waits
-  // for the element to stop moving. A hidden tab paints no frames; the timer
-  // stands in for them.
-  var nextFrame = function () {
-    return new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); setTimeout(resolve, 50); });
-  };
-  var box = function () { var r = target.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); };
+  target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   return (async function () {
-    var previous = box();
-    for (var attempt = 0; ; attempt += 1) {
-      await nextFrame();
-      var current = box();
-      if (current === previous) break;
-      if (attempt === 9) return { ok: false, error: 'The element is still moving' };
-      previous = current;
-    }
+    if (!(await stopsMoving(target))) return { ok: false, error: 'The element is still moving' };
     var rect = target.getBoundingClientRect();
     var left = Math.max(rect.left, 0), right = Math.min(rect.right, innerWidth);
     var top = Math.max(rect.top, 0), bottom = Math.min(rect.bottom, innerHeight);
@@ -2493,29 +2493,34 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
 `);
 var FRAME_POINT_FUNCTION = `function (x, y, prefix) {
 ${HELPERS}
-  var rect = this.getBoundingClientRect();
-  var style = getComputedStyle(this);
-  var px = rect.left + this.clientLeft + parseFloat(style.paddingLeft) + x;
-  var py = rect.top + this.clientTop + parseFloat(style.paddingTop) + y;
-  if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
-    return { ok: false, error: 'The element is not visible' };
-  }
-  // A frame in a shadow tree shows as the tree's host: look inside open trees.
-  var hit = document.elementFromPoint(px, py);
-  while (hit && hit !== this && hit.shadowRoot) {
-    var inner = hit.shadowRoot.elementFromPoint(px, py);
-    if (!inner || inner === hit) break;
-    hit = inner;
-  }
-  // shortcut: a closed tree's host stands for the frame in it, so something else in that tree covering the frame goes unseen; ask DOM.getNodeForLocation if that matters.
-  for (var host = this.getRootNode().host; host && hit !== this; host = host.getRootNode().host) {
-    if (hit === host) hit = this;
-  }
-  if (hit !== this) {
-    var cover = hit ? prefix + cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
-    return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
-  }
-  return { ok: true, x: px, y: py };
+  var owner = this;
+  return (async function () {
+    // The frame's element moves on its own page too, as in a modal sliding in or a smooth scroll.
+    if (!(await stopsMoving(owner))) return { ok: false, error: 'The element is still moving' };
+    var rect = owner.getBoundingClientRect();
+    var style = getComputedStyle(owner);
+    var px = rect.left + owner.clientLeft + parseFloat(style.paddingLeft) + x;
+    var py = rect.top + owner.clientTop + parseFloat(style.paddingTop) + y;
+    if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
+      return { ok: false, error: 'The element is not visible' };
+    }
+    // A frame in a shadow tree shows as the tree's host: look inside open trees.
+    var hit = document.elementFromPoint(px, py);
+    while (hit && hit !== owner && hit.shadowRoot) {
+      var inner = hit.shadowRoot.elementFromPoint(px, py);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    // shortcut: a closed tree's host stands for the frame in it, so something else in that tree covering the frame goes unseen; ask DOM.getNodeForLocation if that matters.
+    for (var host = owner.getRootNode().host; host && hit !== owner; host = host.getRootNode().host) {
+      if (hit === host) hit = owner;
+    }
+    if (hit !== owner) {
+      var cover = hit ? prefix + cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+      return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+    }
+    return { ok: true, x: px, y: py };
+  })();
 }`;
 var buildHasLabelScript = ({ text }) => wrapPageScript(`
   return { ok: true, found: Boolean(findByText(${JSON.stringify(text ?? "")})) };
@@ -2843,7 +2848,8 @@ var pointInParent = async (page, frame, point) => {
 			{ value: point.y },
 			{ value: frame.parent ? `${frameSelector(frame.parent.key)} >> ` : "" }
 		],
-		returnByValue: true
+		returnByValue: true,
+		awaitPromise: true
 	});
 	send("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
 	const result = response.result?.value;
@@ -2935,7 +2941,11 @@ var runFrameScript = async (page, frame, expression, signal) => {
 	const { ok: _ok, ...data } = result;
 	return data;
 };
-var SELECTOR_FIELDS = ["selector", "clicked"];
+var SELECTOR_FIELDS = [
+	"selector",
+	"clicked",
+	"scrolledTo"
+];
 var inFrame = (frame, data) => {
 	const result = {
 		...data,

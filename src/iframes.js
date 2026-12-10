@@ -171,6 +171,7 @@ const pointInParent = async (page, frame, point) => {
       { value: frame.parent ? `${frameSelector(frame.parent.key)} >> ` : "" },
     ],
     returnByValue: true,
+    awaitPromise: true,
   });
   void send("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
   const result = response.result?.value;
