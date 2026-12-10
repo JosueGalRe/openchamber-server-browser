@@ -43,6 +43,7 @@ The stack's versions and the files whose first line says they are shared with th
 | `src/status-section.js`                                                             | The Work Status section: its rows, Chrome's memory, and Close                                    |
 | `src/session-marks.js`                                                              | The sidebar mark on each chat with a browser                                                     |
 | `src/handback-wait.js`                                                              | The `server-browser/handback` wait                                                               |
+| `src/basic-auth.js`                                                                 | HTTP authentication: `basicAuth` credentials, the hand-over's one-time addresses, `basic-auth`   |
 | `src/shared/i18n.ts`, `src/messages.en.ts`, `src/messages.es.ts`, `src/messages.ts` | English and Spanish: the shared i18n core, the dictionaries, and `t`                             |
 | `src/frames/locale.ts`, `src/phrase.js`                                             | The frames' language, following OpenChamber's; errors the service says in the request's language |
 
