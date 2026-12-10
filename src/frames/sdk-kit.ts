@@ -1,4 +1,4 @@
-// Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+// Shared word for word with the maintainer's other extensions, which get any change made here too.
 // Optional: a repository takes it by naming its path in extension-base.json.
 // The SDK UI kit as Solid components: each mounts the kit's control once,
 // repaints it when a prop changes and disposes of it with its owner, so a

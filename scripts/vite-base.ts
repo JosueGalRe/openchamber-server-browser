@@ -1,4 +1,4 @@
-// Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+// Shared word for word with the maintainer's other extensions, which get any change made here too.
 // What every extension's vite.config.ts shares: the bundles' helpers and the
 // formatter's, linter's, tests' and pre-commit hook's settings. A repository
 // spreads them and adds its own (`lint: { ...lint, ignorePatterns: [...] }`).

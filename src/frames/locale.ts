@@ -1,4 +1,4 @@
-// Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+// Shared word for word with the maintainer's other extensions, which get any change made here too.
 // The frames' language, Solid's binding of shared/i18n.ts: every read of the
 // locale (`t`, the formats) goes through a signal, so whatever drew a string
 // draws it again when OpenChamber's language changes, with nothing reloaded.

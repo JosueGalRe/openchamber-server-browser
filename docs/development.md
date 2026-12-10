@@ -20,7 +20,7 @@ pnpm package
 
 The bundles are committed, because Git installations use them as they are. Rebuild them after changing source files. A clean build must reproduce the committed bundles byte for byte.
 
-The stack's versions and the files whose first line says `Synced from openchamber-extension-base` come from the shared extension base; `extension-base.json` lists what this repository takes from it.
+The stack's versions and the files whose first line says they are shared with the maintainer's other extensions come from a common base outside this repository, which the maintainer syncs into each extension; `extension-base.json` lists what this repository takes from it. Nothing here needs that base: edit those files like any other.
 
 ## Layout
 

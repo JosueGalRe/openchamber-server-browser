@@ -2,9 +2,9 @@
 
 How to build, test and release: `docs/development.md`. `pnpm ready` is the gate for every change.
 
-## Shared with the other extensions
+## Shared with the maintainer's other extensions
 
-The stack's versions and the files that say `Synced from openchamber-extension-base` in their first line (`src/shared/i18n.ts`, `src/frames/locale.ts`, `src/frames/sdk-kit.ts`, `scripts/vite-base.ts`, `tsconfig.base.json`, `pnpm-workspace.yaml`, `.vite-hooks/`) come from `openchamber-extension-base`. Change them there and sync them here with its `pnpm sync`, never by hand: its `pnpm sync --check` reports a copy changed here. `extension-base.json` lists what this repository leaves out or keeps as its own.
+The stack's versions and the files whose first line says they are shared with the maintainer's other extensions (`src/shared/i18n.ts`, `src/frames/locale.ts`, `src/frames/sdk-kit.ts`, `scripts/vite-base.ts`, `tsconfig.base.json`, `pnpm-workspace.yaml`, `.vite-hooks/`, `.claude/.gitignore`) come from a common base outside this repository, which the maintainer syncs into each extension; `extension-base.json` says which of its files this repository takes, and where. Nothing here needs that base: change those files like any other, keeping the change right for every extension, since the maintainer carries it over to the others.
 
 `pnpm install` links Solid's agent skills into `.claude/skills/`, where OpenCode and Claude Code find them: load `solid-2.0` before Solid work. The folder is pnpm's and stays out of git.
 
@@ -18,7 +18,7 @@ The stack's versions and the files that say `Synced from openchamber-extension-b
 
 ## Language
 
-- `src/shared/i18n.ts` is the same file, word for word, in all of Bryan's extensions (`i18n v1` in its header): it comes from the base (see above), and this extension's words stay out of it.
+- `src/shared/i18n.ts` is shared word for word with the maintainer's other extensions (`i18n v1` in its header; see above): this extension's words stay out of it.
 - Words go in `src/messages.en.ts` (the source, `as const`) and `src/messages.es.ts` (typed after it): a key missing from either fails the type check and `test/i18n.test.js`, which also fails on a key the service's JavaScript names that the dictionaries lack. Plurals and values in the ICU-like form `t` reads: `{n, plural, one {# tab} other {# tabs}}`.
 - A frame calls `followHostLocale(host)` (`src/frames/locale.ts`) before it draws: the host's `ready` says the language and comes again when it changes, so everything drawn redraws with no reload. Every request to the service goes through `withLocale` (`src/frames/service.ts`), which adds `query.locale`.
 - `t` and the formats read a signal: call them in JSX, a memo or an effect's compute, never in a component body, a `<For>`/`<Show>` callback's body or an effect's callback (Solid's dev build warns `STRICT_READ_UNTRACKED`, and the words never change). `src/frames/frames.test.tsx` switches the language live in both frames and fails on any such warning.

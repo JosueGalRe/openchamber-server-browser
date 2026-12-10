@@ -1,10 +1,7 @@
 {
+  "public": true,
   "files": {
-    ".gitea/workflows/ci.yml": false,
     "scripts/package.ts": false,
-    "scripts/release-lib.test.ts": false,
-    "scripts/release-lib.ts": false,
-    "scripts/release.ts": false,
     "scripts/zip.ts": false,
     "src/frames/sdk-kit.ts": "src/frames/sdk-kit.ts"
   }
