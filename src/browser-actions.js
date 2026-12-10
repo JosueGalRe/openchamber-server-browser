@@ -7,9 +7,9 @@ import {
 } from "./page-scripts.js";
 import { buildInspectScript, buildQuietScript, buildScrollScript } from "./page-scripts-more.js";
 import {
+  clickPoint,
   evaluateInFrame,
   findFrame,
-  frameInputOrigin,
   frameSelector,
   listFrames,
   MAX_FRAMES,
@@ -89,16 +89,16 @@ const clickAt = async (page, x, y, signal, sessionId = page.sessionId) => {
   }
 };
 
-// Clicks where the element shows: in a frame, its point moves by where the
-// frame lies.
+// Clicks where the element shows: in a frame, only once nothing on the page or
+// in a frame between covers it there.
 const clickLocated = async (page, { frame, data }, signal) => {
   const { x, y, ...rest } = data;
   if (!frame) {
     await clickAt(page, x, y, signal);
     return rest;
   }
-  const origin = await withAbort(signal, frameInputOrigin(page, frame));
-  await clickAt(page, origin.x + x, origin.y + y, signal, origin.sessionId);
+  const point = await withAbort(signal, clickPoint(page, frame, x, y));
+  await clickAt(page, point.x, point.y, signal, point.sessionId);
   return inFrame(frame, rest);
 };
 

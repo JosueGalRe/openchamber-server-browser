@@ -2491,6 +2491,32 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
     return { ok: true, x: x, y: y, clicked: cssPath(target), label: label(target), url: String(location.href) };
   })();
 `);
+var FRAME_POINT_FUNCTION = `function (x, y, prefix) {
+${HELPERS}
+  var rect = this.getBoundingClientRect();
+  var style = getComputedStyle(this);
+  var px = rect.left + this.clientLeft + parseFloat(style.paddingLeft) + x;
+  var py = rect.top + this.clientTop + parseFloat(style.paddingTop) + y;
+  if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
+    return { ok: false, error: 'The element is not visible' };
+  }
+  // A frame in a shadow tree shows as the tree's host: look inside open trees.
+  var hit = document.elementFromPoint(px, py);
+  while (hit && hit !== this && hit.shadowRoot) {
+    var inner = hit.shadowRoot.elementFromPoint(px, py);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  // shortcut: a closed tree's host stands for the frame in it, so something else in that tree covering the frame goes unseen; ask DOM.getNodeForLocation if that matters.
+  for (var host = this.getRootNode().host; host && hit !== this; host = host.getRootNode().host) {
+    if (hit === host) hit = this;
+  }
+  if (hit !== this) {
+    var cover = hit ? prefix + cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+    return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+  }
+  return { ok: true, x: px, y: py };
+}`;
 var buildHasLabelScript = ({ text }) => wrapPageScript(`
   return { ok: true, found: Boolean(findByText(${JSON.stringify(text ?? "")})) };
 `);
@@ -2729,22 +2755,24 @@ var walkTree = (node, visit, depth = 0) => {
 var listFrames = async (page) => {
 	const frames = [];
 	const seen = /* @__PURE__ */ new Set();
-	const addTree = async (sessionId, ownerTargetId, includeRoot) => {
+	let mainFrameId = null;
+	const addTree = async (sessionId, parentSessionId) => {
 		const { frameTree } = await page.cdp.sendSession(sessionId, "Page.getFrameTree");
 		walkTree(frameTree, (frame, depth) => {
-			if (depth === 0 && !includeRoot || seen.has(frame.id)) return;
+			if (!parentSessionId && depth === 0) mainFrameId = frame.id;
+			if (depth === 0 && !parentSessionId || seen.has(frame.id)) return;
 			seen.add(frame.id);
 			frames.push({
 				id: frame.id,
 				key: frameKey(frame.id),
 				url: String(frame.url ?? ""),
 				sessionId,
-				ownerTargetId,
-				localParentId: depth === 0 ? null : frame.parentId ?? null
+				parentId: frame.parentId ?? null,
+				parentSessionId: depth === 0 ? parentSessionId : sessionId
 			});
 		});
 	};
-	await addTree(page.sessionId, page.targetId, false);
+	await addTree(page.sessionId, null);
 	let targets = [];
 	try {
 		targets = (await page.cdp.send("Target.getTargets")).targetInfos ?? [];
@@ -2754,12 +2782,20 @@ var listFrames = async (page) => {
 	} catch {}
 	const iframes = targets.filter((info) => info.type === "iframe");
 	const owners = [page.targetId];
+	const ownerSessions = /* @__PURE__ */ new Map([[page.targetId, page.sessionId]]);
 	for (let index = 0; index < owners.length; index += 1) for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
 		if (owners.includes(info.targetId)) continue;
 		try {
-			await addTree(await attachFrameTarget(page.cdp, info.targetId), info.targetId, true);
+			const sessionId = await attachFrameTarget(page.cdp, info.targetId);
+			await addTree(sessionId, ownerSessions.get(owners[index]));
 			owners.push(info.targetId);
+			ownerSessions.set(info.targetId, sessionId);
 		} catch {}
+	}
+	const byId = new Map(frames.map((frame) => [frame.id, frame]));
+	for (const frame of frames) {
+		frame.parent = byId.get(frame.parentId) ?? null;
+		frame.parentIsPage = frame.parentId === mainFrameId;
 	}
 	return frames;
 };
@@ -2769,19 +2805,53 @@ var findFrame = async (page, key) => {
 	if (matches.length > 1) throw new Error(`More than one frame starts with ${key}; use more of its id`);
 	return matches[0];
 };
-var frameInputOrigin = async (page, frame) => {
-	if (!frame.localParentId) return {
-		sessionId: frame.sessionId,
-		x: 0,
-		y: 0
+var clickPoint = async (page, frame, x, y) => {
+	let point = {
+		x,
+		y
 	};
-	const send = (method, params) => page.cdp.sendSession(frame.sessionId, method, params);
+	let input = null;
+	for (let current = frame; current; current = current.parent) {
+		if (!input && current.parentSessionId !== frame.sessionId) input = {
+			sessionId: frame.sessionId,
+			...point
+		};
+		point = await pointInParent(page, current, point);
+		if (current.parentIsPage) return input ?? {
+			sessionId: page.sessionId,
+			...point
+		};
+	}
+	throw new Error(`No frame ${frame.key} on this page any more; take a new browser.snapshot`);
+};
+var pointInParent = async (page, frame, point) => {
+	const send = (method, params) => page.cdp.sendSession(frame.parentSessionId, method, params);
 	const { backendNodeId } = await send("DOM.getFrameOwner", { frameId: frame.id });
-	const { model } = await send("DOM.getBoxModel", { backendNodeId });
+	const { executionContextId } = await send("Page.createIsolatedWorld", {
+		frameId: frame.parentId,
+		worldName: WORLD_NAME
+	});
+	const { object } = await send("DOM.resolveNode", {
+		backendNodeId,
+		executionContextId
+	});
+	const response = await send("Runtime.callFunctionOn", {
+		objectId: object.objectId,
+		functionDeclaration: FRAME_POINT_FUNCTION,
+		arguments: [
+			{ value: point.x },
+			{ value: point.y },
+			{ value: frame.parent ? `${frameSelector(frame.parent.key)} >> ` : "" }
+		],
+		returnByValue: true
+	});
+	send("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
+	const result = response.result?.value;
+	if (response.exceptionDetails || !result) throw new Error("The frame's place on the page is unknown");
+	if (result.ok !== true) throw new Error(result.error);
 	return {
-		sessionId: frame.sessionId,
-		x: model.content[0],
-		y: model.content[1]
+		x: result.x,
+		y: result.y
 	};
 };
 var evaluateInFrame = async (page, frame, expression) => {
@@ -2854,8 +2924,8 @@ var clickLocated = async (page, { frame, data }, signal) => {
 		await clickAt(page, x, y, signal);
 		return rest;
 	}
-	const origin = await withAbort(signal, frameInputOrigin(page, frame));
-	await clickAt(page, origin.x + x, origin.y + y, signal, origin.sessionId);
+	const point = await withAbort(signal, clickPoint(page, frame, x, y));
+	await clickAt(page, point.x, point.y, signal, point.sessionId);
 	return inFrame(frame, rest);
 };
 var runFrameScript = async (page, frame, expression, signal) => {

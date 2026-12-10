@@ -219,6 +219,38 @@ export const buildClickScript = ({ selector, text }) =>
   })();
 `);
 
+// Where a point in a frame's viewport shows in the document that embeds it,
+// called on the frame's element. It fails like a click when the point is out
+// of sight or something else shows there; `prefix` starts the selector of what
+// covers it, for a document that is itself a frame.
+// shortcut: assumes the frame's element is not transformed or zoomed; map through DOM.getContentQuads if agents meet such frames.
+export const FRAME_POINT_FUNCTION = `function (x, y, prefix) {
+${HELPERS}
+  var rect = this.getBoundingClientRect();
+  var style = getComputedStyle(this);
+  var px = rect.left + this.clientLeft + parseFloat(style.paddingLeft) + x;
+  var py = rect.top + this.clientTop + parseFloat(style.paddingTop) + y;
+  if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
+    return { ok: false, error: 'The element is not visible' };
+  }
+  // A frame in a shadow tree shows as the tree's host: look inside open trees.
+  var hit = document.elementFromPoint(px, py);
+  while (hit && hit !== this && hit.shadowRoot) {
+    var inner = hit.shadowRoot.elementFromPoint(px, py);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  // shortcut: a closed tree's host stands for the frame in it, so something else in that tree covering the frame goes unseen; ask DOM.getNodeForLocation if that matters.
+  for (var host = this.getRootNode().host; host && hit !== this; host = host.getRootNode().host) {
+    if (hit === host) hit = this;
+  }
+  if (hit !== this) {
+    var cover = hit ? prefix + cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
+    return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
+  }
+  return { ok: true, x: px, y: py };
+}`;
+
 // Whether a document has a clickable element with the label, without clicking it.
 export const buildHasLabelScript = ({ text }) =>
   wrapPageScript(`

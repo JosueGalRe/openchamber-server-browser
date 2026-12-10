@@ -5,6 +5,8 @@
 // Scripts run in an isolated world of each frame, so the page's own scripts
 // cannot see or change them.
 
+import { FRAME_POINT_FUNCTION } from "./page-scripts.js";
+
 const WORLD_NAME = "openchamber-agent-frames";
 const FRAME_KEY_LENGTH = 8;
 // Frames beyond these are left out of a snapshot, and the result says so.
@@ -62,28 +64,30 @@ const walkTree = (node, visit, depth = 0) => {
 };
 
 // Every frame below the tab's main frame, in document order per process, each
-// with the session that can run scripts in it.
+// with the session that can run scripts in it, and the frame that embeds it
+// with that one's session: the same for a frame inside the same process, the
+// embedding target's for the root of a cross-site frame's own process.
 export const listFrames = async (page) => {
   const frames = [];
   const seen = new Set();
-  const addTree = async (sessionId, ownerTargetId, includeRoot) => {
+  let mainFrameId = null;
+  const addTree = async (sessionId, parentSessionId) => {
     const { frameTree } = await page.cdp.sendSession(sessionId, "Page.getFrameTree");
     walkTree(frameTree, (frame, depth) => {
-      if ((depth === 0 && !includeRoot) || seen.has(frame.id)) return;
+      if (!parentSessionId && depth === 0) mainFrameId = frame.id;
+      if ((depth === 0 && !parentSessionId) || seen.has(frame.id)) return;
       seen.add(frame.id);
       frames.push({
         id: frame.id,
         key: frameKey(frame.id),
         url: String(frame.url ?? ""),
         sessionId,
-        ownerTargetId,
-        // The frame that embeds this one in the same process; none for the
-        // root of a cross-site frame's own process.
-        localParentId: depth === 0 ? null : (frame.parentId ?? null),
+        parentId: frame.parentId ?? null,
+        parentSessionId: depth === 0 ? parentSessionId : sessionId,
       });
     });
   };
-  await addTree(page.sessionId, page.targetId, false);
+  await addTree(page.sessionId, null);
 
   let targets = [];
   try {
@@ -95,16 +99,23 @@ export const listFrames = async (page) => {
   } catch {}
   const iframes = targets.filter((info) => info.type === "iframe");
   const owners = [page.targetId];
+  const ownerSessions = new Map([[page.targetId, page.sessionId]]);
   // Every frame, past the snapshot's MAX_FRAMES too: a click by label checks them all.
   for (let index = 0; index < owners.length; index += 1) {
     for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
       if (owners.includes(info.targetId)) continue;
       try {
         const sessionId = await attachFrameTarget(page.cdp, info.targetId);
-        await addTree(sessionId, info.targetId, true);
+        await addTree(sessionId, ownerSessions.get(owners[index]));
         owners.push(info.targetId);
+        ownerSessions.set(info.targetId, sessionId);
       } catch {}
     }
+  }
+  const byId = new Map(frames.map((frame) => [frame.id, frame]));
+  for (const frame of frames) {
+    frame.parent = byId.get(frame.parentId) ?? null;
+    frame.parentIsPage = frame.parentId === mainFrameId;
   }
   return frames;
 };
@@ -121,17 +132,52 @@ export const findFrame = async (page, key) => {
   return matches[0];
 };
 
-// Where a point in the frame's viewport lies for input. Chrome takes input for
-// a cross-site frame on that frame's own session, in the coordinates of its
-// process's root frame. DOM.getBoxModel gives a box in those coordinates
-// already, so a frame inside the same process adds only its own element's
-// content box, however deep it sits.
-export const frameInputOrigin = async (page, frame) => {
-  if (!frame.localParentId) return { sessionId: frame.sessionId, x: 0, y: 0 };
-  const send = (method, params) => page.cdp.sendSession(frame.sessionId, method, params);
+// Where a click at a point in a frame's viewport goes. At each frame boundary
+// up to the page, the frame's element must be what shows at the point in the
+// document that embeds it, so a click fails, naming what covers it, where a
+// user's would land on something else. Chrome takes the input on the session
+// of the frame's process, in the coordinates of that process's root frame;
+// routed down from the page instead, a click in a frame inside a cross-site
+// one can miss it after a click in another frame.
+export const clickPoint = async (page, frame, x, y) => {
+  let point = { x, y };
+  let input = null;
+  for (let current = frame; current; current = current.parent) {
+    if (!input && current.parentSessionId !== frame.sessionId) {
+      input = { sessionId: frame.sessionId, ...point };
+    }
+    point = await pointInParent(page, current, point);
+    if (current.parentIsPage) return input ?? { sessionId: page.sessionId, ...point };
+  }
+  throw new Error(`No frame ${frame.key} on this page any more; take a new browser.snapshot`);
+};
+
+// The point in the document that embeds the frame, from an isolated world
+// there, on the frame's element.
+const pointInParent = async (page, frame, point) => {
+  const send = (method, params) => page.cdp.sendSession(frame.parentSessionId, method, params);
   const { backendNodeId } = await send("DOM.getFrameOwner", { frameId: frame.id });
-  const { model } = await send("DOM.getBoxModel", { backendNodeId });
-  return { sessionId: frame.sessionId, x: model.content[0], y: model.content[1] };
+  const { executionContextId } = await send("Page.createIsolatedWorld", {
+    frameId: frame.parentId,
+    worldName: WORLD_NAME,
+  });
+  const { object } = await send("DOM.resolveNode", { backendNodeId, executionContextId });
+  const response = await send("Runtime.callFunctionOn", {
+    objectId: object.objectId,
+    functionDeclaration: FRAME_POINT_FUNCTION,
+    arguments: [
+      { value: point.x },
+      { value: point.y },
+      { value: frame.parent ? `${frameSelector(frame.parent.key)} >> ` : "" },
+    ],
+    returnByValue: true,
+  });
+  void send("Runtime.releaseObject", { objectId: object.objectId }).catch(() => {});
+  const result = response.result?.value;
+  if (response.exceptionDetails || !result)
+    throw new Error("The frame's place on the page is unknown");
+  if (result.ok !== true) throw new Error(result.error);
+  return { x: result.x, y: result.y };
 };
 
 export const evaluateInFrame = async (page, frame, expression) => {

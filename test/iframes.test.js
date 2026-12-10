@@ -200,17 +200,22 @@ test(
   },
 );
 
-// One test's own pages, by path, on one origin.
+// One test's own pages, by path. A page given as a function gets the
+// server's origin on 127.0.0.1 and on localhost, another site, whose pages
+// run in a process of their own when 127.0.0.1 embeds them.
 const servePages = async (context, pages) => {
+  const sites = {};
   const server = await listen((request, response) => {
-    if (!(request.url in pages)) response.statusCode = 404;
-    response.end(html(pages[request.url] ?? "", "Frames"));
+    const page = pages[request.url];
+    if (page === undefined) response.statusCode = 404;
+    response.end(html(typeof page === "function" ? page(sites) : (page ?? ""), "Frames"));
   });
   context.onTestFinished(() => close(server));
-  const origin = `http://127.0.0.1:${server.address().port}`;
-  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [origin] });
+  sites.origin = `http://127.0.0.1:${server.address().port}`;
+  sites.other = `http://localhost:${server.address().port}`;
+  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [sites.origin, sites.other] });
   context.onTestFinished(() => runtime.close());
-  await runtime.perform("browser.open", { url: `${origin}/` });
+  await runtime.perform("browser.open", { url: `${sites.origin}/` });
   return runtime;
 };
 
@@ -263,5 +268,109 @@ test(
     assert.equal(await out(`${b.selector} >> #out`), "target by hand;");
     assert.equal(await out(`${a.selector} >> #out`), "");
     assert.equal(await out("#out"), "");
+  },
+);
+
+test(
+  "fails a click in a frame something covers, at any frame boundary up to the page",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given a same-origin and a cross-site frame under an overlay on the page,
+    // and a frame inside the cross-site one under an overlay of its own; on
+    // /through, the same overlays let clicks through, as pointer-events: none does.
+    const button = (name) => `${flat}<button id="target">${name}</button>${noteClicks}`;
+    const covered = (through) => (sites) =>
+      `${flat}${noteClicks}<iframe src="/same" width="300" height="80"></iframe>` +
+      `<iframe src="${sites.other}/cross${through}" width="400" height="200"></iframe>` +
+      `<div id="cover" style="position: fixed; inset: 0; background: rgb(0 0 0 / 20%)${through ? "; pointer-events: none" : ""}"></div>`;
+    const cross = (through) => (sites) =>
+      `${button("Cross")}<div style="position: relative; width: 300px; height: 80px">` +
+      `<iframe src="${sites.origin}/inner" width="300" height="80"></iframe>` +
+      `<div id="inner-cover" style="position: absolute; inset: 0${through ? "; pointer-events: none" : ""}"></div></div>`;
+    const runtime = await servePages(context, {
+      "/": covered(""),
+      "/through": covered("?through"),
+      "/cross": cross(""),
+      "/cross?through": cross("?through"),
+      "/same": button("Same"),
+      "/inner": button("Inner"),
+    });
+    const frames = async () => {
+      const found = (await runtime.perform("browser.snapshot", {})).frames;
+      return {
+        same: found.find((frame) => frame.url.endsWith("/same")).selector,
+        cross: found.find((frame) => frame.url.includes("/cross")).selector,
+        inner: found.find((frame) => frame.url.endsWith("/inner")).selector,
+      };
+    };
+    const out = async (selector) => (await runtime.perform("browser.snapshot", { selector })).text;
+
+    // When the agent clicks a button in each frame, then each click fails and
+    // names what covers the frame, in the document that holds it.
+    const { same, cross: partner, inner } = await frames();
+    for (const frame of [same, partner]) {
+      await assert.rejects(
+        runtime.perform("browser.click", { selector: `${frame} >> #target` }),
+        /^Error: The element is covered by #cover\. Close or move what covers it, then click again\.$/,
+      );
+    }
+    await assert.rejects(
+      runtime.perform("browser.click", { selector: `${inner} >> #target` }),
+      new RegExp(`The element is covered by ${partner} >> #inner-cover\\.`),
+    );
+    // And no document took a click.
+    for (const selector of ["#out", `${same} >> #out`, `${partner} >> #out`, `${inner} >> #out`]) {
+      assert.equal(await out(selector), "", selector);
+    }
+
+    // When the overlays let clicks through, then each click lands on its button.
+    const { url } = await runtime.perform("browser.snapshot", {});
+    await runtime.perform("browser.open", { url: new URL("/through", url).href });
+    const through = await frames();
+    for (const frame of [through.same, through.cross, through.inner]) {
+      await runtime.perform("browser.click", { selector: `${frame} >> #target` });
+      assert.equal(await out(`${frame} >> #out`), "target by hand;", frame);
+    }
+  },
+);
+
+test(
+  "clicks in a frame inside a shadow tree, open or closed, unless the tree covers it",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given a frame in an open shadow tree and one in a closed one, which the
+    // page shows as their hosts, and one in an open tree under an overlay of that tree's.
+    const runtime = await servePages(context, {
+      "/": `${flat}<div id="open"></div><div id="closed"></div><div id="covered"></div><script>
+        for (const mode of ["open", "closed"]) {
+          document.getElementById(mode).attachShadow({ mode }).innerHTML =
+            '<iframe src="/shadow?' + mode + '" width="300" height="80" style="border: 0; display: block"></iframe>';
+        }
+        document.getElementById("covered").attachShadow({ mode: "open" }).innerHTML =
+          '<div style="position: relative"><iframe src="/shadow?covered" width="300" height="80" style="border: 0; display: block"></iframe>' +
+          '<div id="shade" style="position: absolute; inset: 0"></div></div>';
+      </script>`,
+      "/shadow?open": `${flat}<button id="target">Open</button>${noteClicks}`,
+      "/shadow?closed": `${flat}<button id="target">Closed</button>${noteClicks}`,
+      "/shadow?covered": `${flat}<button id="target">Covered</button>${noteClicks}`,
+    });
+    const { frames } = await runtime.perform("browser.snapshot", {});
+
+    // When the agent clicks the button in each, then each takes its click.
+    for (const mode of ["open", "closed"]) {
+      const { selector } = frames.find((frame) => frame.url.endsWith(`?${mode}`));
+      await runtime.perform("browser.click", { selector: `${selector} >> #target` });
+      const { text } = await runtime.perform("browser.snapshot", {
+        selector: `${selector} >> #out`,
+      });
+      assert.equal(text, "target by hand;", mode);
+    }
+
+    // When it clicks the one under the tree's overlay, then the click fails.
+    const covered = frames.find((frame) => frame.url.endsWith("?covered")).selector;
+    await assert.rejects(
+      runtime.perform("browser.click", { selector: `${covered} >> #target` }),
+      /The element is covered by /,
+    );
   },
 );
