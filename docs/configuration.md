@@ -200,7 +200,7 @@ With it on:
 
 - **One Chrome per project.** A project's chats share one Chrome and its profile: cookies, sign-ins, site storage, cache, and history. Each chat keeps its own tabs. A Git worktree shares its main checkout's profile; another project, a submodule included, has its own.
 - **Kept until forgotten.** The profile outlives chats, idle expiry, and restarts. Session cookies come back too, as in a browser that restores its last session; its tabs do not.
-- **Where.** Under `profiles` in the folder OpenChamber gives the extension for its data, which only the user the service runs as can open.
+- **Where.** Under `profiles` in the folder OpenChamber gives the extension for its data, which only the user the service runs as can open. On Windows that holds only where OpenChamber keeps its data by default, in the user's home folder (see [Security](security.md#project-profiles)).
 - **Forgetting.** The project's Work Status has a **Kept sign-ins** line whose **Forget** closes the project's browsers and deletes its profile, after a confirming second click. Turning the option off deletes every kept profile when the extension next starts, and removing the extension deletes the folder.
 - **Writing to disk.** Chrome writes new cookies every 30 seconds or so and when it closes, so a sign-in made just before Chrome crashes or the service is killed can be lost.
 - **Outside OpenChamber**, without that data folder, the service logs that the option needs it and every chat gets a temporary profile.

@@ -33,6 +33,10 @@ const temporaryFolder = (prefix) => {
   folders.push(folder);
   return folder;
 };
+// Windows has no modes: a folder's access is what it inherits (see docs/security.md).
+const assertOwnerOnly = (folder) => {
+  if (process.platform !== "win32") assert.equal(fs.statSync(folder).mode & 0o777, 0o700);
+};
 
 // A main checkout, one of its worktrees laid out as Git lays them out, and another project.
 const projects = () => {
@@ -118,7 +122,7 @@ test("deletes kept profiles at start once the option is off, and stays off witho
 
   const profiles = await setUpProjectProfiles({ config: { projectProfiles: true }, dataDir, log });
   assert.equal(typeof profiles.acquire, "function");
-  assert.equal(fs.statSync(path.join(dataDir, "profiles")).mode & 0o777, 0o700);
+  assertOwnerOnly(path.join(dataDir, "profiles"));
 });
 
 const startSite = async (context) => {
@@ -210,7 +214,7 @@ test(
       false,
     );
     const profile = path.join(root, profileId(main));
-    assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
+    assertOwnerOnly(profile);
 
     // Closing one chat closes its tabs and leaves the other's.
     await manager.closeScope(scopeOf(manager, first).id);
