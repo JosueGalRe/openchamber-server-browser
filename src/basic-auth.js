@@ -137,7 +137,9 @@ export const createBasicAuthStore = ({
           if (challenge.owner === owner && challenge.origin === key)
             return { id, url: intakeUrl(id), origin: key };
         }
-        if (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
+        // Each chat's addresses count apart, so a page cycling origins drops only its own chat's oldest.
+        const own = [...challenges].filter(([, challenge]) => challenge.owner === owner);
+        if (own.length >= MAX_CHALLENGES) challenges.delete(own[0][0]);
         const id = crypto.randomBytes(32).toString("base64url");
         challenges.set(id, { origin: key, owner, expires: now() + CHALLENGE_TTL_MS });
         return { id, url: intakeUrl(id), origin: key };

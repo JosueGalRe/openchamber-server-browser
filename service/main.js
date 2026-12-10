@@ -626,7 +626,8 @@ var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.n
 					url: intakeUrl(id),
 					origin: key
 				};
-				if (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
+				const own = [...challenges].filter(([, challenge]) => challenge.owner === owner);
+				if (own.length >= MAX_CHALLENGES) challenges.delete(own[0][0]);
 				const id = crypto.randomBytes(32).toString("base64url");
 				challenges.set(id, {
 					origin: key,

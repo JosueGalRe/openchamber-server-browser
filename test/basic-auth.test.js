@@ -147,6 +147,25 @@ test("keeps handed-over credentials in the chat that asked, and drops them when 
   assert.equal(asking.challenge("https://a.example"), null);
 });
 
+test("counts each chat's open addresses apart, so one chat cannot drop another's", () => {
+  const store = createBasicAuthStore({ handover: true });
+  store.setIntakeBase("http://127.0.0.1:9");
+  const waiting = store.scope();
+  const cycling = store.scope();
+  const kept = waiting.challenge("https://a.example");
+  const first = cycling.challenge("https://site-0.example");
+  for (let index = 1; index <= 40; index += 1) cycling.challenge(`https://site-${index}.example`);
+  assert.equal(
+    store.accept(first.id, { origin: first.origin, username: "u", password: "p" }),
+    null,
+    "a chat past its limit drops its own oldest address",
+  );
+  assert.equal(
+    store.accept(kept.id, { origin: kept.origin, username: "u", password: "p" }),
+    "https://a.example",
+  );
+});
+
 test("offers no intake address without the hand-over", () => {
   const store = createBasicAuthStore({
     entries: [{ origin: "https://a.example", username: "u", passwordFile: passwordFile("x") }],
