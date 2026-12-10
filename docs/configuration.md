@@ -41,6 +41,22 @@ For several machines or many ports, list a private IPv4 block in `allowedNetwork
 
 A block matches the address a name resolves to. So it also allows any domain that resolves into it on a listed port, including one a page rebinds there. Keep blocks and port lists narrow, and list loopback servers in `allowedOrigins` rather than as a loopback block.
 
+## Private domains
+
+For an internal domain with many hosts, such as a company's intranet behind a VPN, list the domain in `allowedDomains` with the ports it may use:
+
+```json
+{
+  "allowedDomains": [{ "domain": "corp.example", "ports": [443, "8000-8099", "50000-50099"] }]
+}
+```
+
+- A domain covers itself and every name under it: `corp.example` covers `sap.dev.corp.example`, not `notcorp.example`.
+- It matches the name the page asked for, like `allowedOrigins`, so a name outside the domain that resolves to the same address stays blocked.
+- Ports are required, and `"1-65535"` allows every port. It applies to HTTP, HTTPS, and WebSocket traffic.
+- It never grants a loopback address. List loopback servers in `allowedOrigins`.
+- Anyone who can add a DNS name under the domain can point it at any private address on the listed ports. List only domains whose DNS you trust.
+
 ## Discovering development servers
 
 To reach development servers without listing them, set `"discoverDevServers": true`. The service then allows loopback ports with a live listener, over IPv4 and IPv6. It checks again at most every three seconds, so a server that stops loses access.

@@ -7,7 +7,7 @@ import { createChromeProcess } from "./chrome-process.js";
 import { MENU_BINDING, MENU_WORLD, createContextMenu } from "./context-menu.js";
 import { createDevTools } from "./devtools.js";
 import { createInspector } from "./inspector.js";
-import { networkGrants, originGrants } from "./config.js";
+import { domainGrants, networkGrants, originGrants } from "./config.js";
 import { createNativeSelectCompatibility } from "./native-select-compatibility.js";
 import { PhraseError } from "./phrase.js";
 import { createPolicyProxy } from "./policy-proxy.js";
@@ -96,6 +96,7 @@ export const createBrowserRuntime = ({
   noSandbox = false,
   allowedOrigins = [],
   allowedNetworks = [],
+  allowedDomains = [],
   configPath = null,
   devServers = null,
   profile = null,
@@ -106,7 +107,11 @@ export const createBrowserRuntime = ({
   const proxy = profile
     ? null
     : createPolicyProxy({
-        grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
+        grants: [
+          ...originGrants(allowedOrigins),
+          ...networkGrants(allowedNetworks),
+          ...domainGrants(allowedDomains),
+        ],
         configPath,
         devServerGrants: devServers ? () => devServers.grants() : null,
       });

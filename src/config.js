@@ -75,6 +75,24 @@ const parseAllowedNetwork = (value, index) => {
   });
 };
 
+const DOMAIN_PATTERN =
+  /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/;
+
+const parseAllowedDomain = (value, index) => {
+  const label = `config.allowedDomains[${index}]`;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${label} must be an object with domain and ports`);
+  }
+  const domain =
+    typeof value.domain === "string" ? value.domain.trim().toLowerCase().replace(/\.$/, "") : "";
+  if (!DOMAIN_PATTERN.test(domain) || net.isIP(domain)) {
+    throw new Error(
+      `${label}.domain must be a DNS name with at least two labels, such as intranet.example`,
+    );
+  }
+  return Object.freeze({ domain, ports: parsePorts(value.ports, label) });
+};
+
 // A day keeps a forgotten browser from holding its Chrome indefinitely.
 const MAX_IDLE_MINUTES = 24 * 60;
 // Each scope is a whole Chrome process.
@@ -108,6 +126,9 @@ export const parseConfig = (value) => {
   if (value.allowedNetworks !== undefined && !Array.isArray(value.allowedNetworks)) {
     throw new Error("config.allowedNetworks must be an array");
   }
+  if (value.allowedDomains !== undefined && !Array.isArray(value.allowedDomains)) {
+    throw new Error("config.allowedDomains must be an array");
+  }
   if (value.discoverDevServers !== undefined && typeof value.discoverDevServers !== "boolean") {
     throw new Error("config.discoverDevServers must be true or false");
   }
@@ -136,6 +157,7 @@ export const parseConfig = (value) => {
     chromePath: chromePath?.trim() ?? null,
     allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
+    allowedDomains: Object.freeze((value.allowedDomains ?? []).map(parseAllowedDomain)),
     discoverDevServers: value.discoverDevServers === true,
     noSandbox: value.noSandbox === true,
     // Present only when on, so the default configuration is exactly the one before the option.
@@ -170,6 +192,9 @@ export const originGrants = (allowedOrigins) =>
       protocol: url.protocol,
     };
   });
+
+export const domainGrants = (allowedDomains) =>
+  allowedDomains.map(({ domain, ports }) => ({ domain, ports }));
 
 export const networkGrants = (allowedNetworks) =>
   allowedNetworks.map(({ address, prefix, ports }) => {

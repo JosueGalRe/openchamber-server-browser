@@ -11,6 +11,7 @@ test("defaults to no private origin grants", () => {
     chromePath: null,
     allowedOrigins: [],
     allowedNetworks: [],
+    allowedDomains: [],
     discoverDevServers: false,
     noSandbox: false,
     extensions: [],

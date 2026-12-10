@@ -8057,6 +8057,9 @@ for (const [network, prefix] of [
 	["192.168.0.0", 16]
 ]) PRIVATE_V4.addSubnet(network, prefix, "ipv4");
 PRIVATE_V6.addAddress("::1", "ipv6");
+var LOOPBACK_BLOCK = new net.BlockList();
+LOOPBACK_BLOCK.addSubnet("127.0.0.0", 8, "ipv4");
+LOOPBACK_BLOCK.addAddress("::1", "ipv6");
 var normalizeHost = (host) => String(host || "").replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
 var familyOf = (address) => net.isIP(address) === 6 ? "ipv6" : "ipv4";
 var isPrivateAddress = (address) => familyOf(address) === "ipv6" ? PRIVATE_V6.check(address, "ipv6") : PRIVATE_V4.check(address, "ipv4");
@@ -8072,6 +8075,7 @@ var grantProtocol = (protocol) => protocol === "ws:" ? "http:" : protocol === "w
 var LOOPBACK_ADDRESSES = ["127.0.0.1", "::1"];
 var hasGrant = (grants, hostname, address, port, protocol) => grants.some((grant) => {
 	if (grant.block) return grant.ports.some(([first, last]) => port >= first && port <= last) && grant.block.check(address, familyOf(address));
+	if (grant.domain) return grant.ports.some(([first, last]) => port >= first && port <= last) && (hostname === grant.domain || hostname.endsWith(`.${grant.domain}`)) && !LOOPBACK_BLOCK.check(address, familyOf(address));
 	const host = normalizeHost(grant.host);
 	return grant.port === port && (!grant.protocol || grant.protocol === grantProtocol(protocol)) && (host === hostname || hostname === "localhost" && host === address && LOOPBACK_ADDRESSES.includes(address));
 });
@@ -8187,7 +8191,7 @@ var deniedPage = (reason, { origin = null, grantable = false, configPath = null,
 <p>${shownOrigin} points to the machine running OpenChamber or its local network. Server Browser blocks private and loopback addresses until you allow them, so pages and agents cannot reach those services without permission.</p>
 <p>To allow it, add the origin to <code>allowedOrigins</code> in ${configFile} and restart the extension:</p>
 <pre>${escapeHtml(`{\n  "allowedOrigins": [${JSON.stringify(origin)}]\n}`)}</pre>
-<p>For several machines or ports, add a private CIDR block and its ports to <code>allowedNetworks</code> instead.</p>
+<p>For several machines or ports, add a private CIDR block and its ports to <code>allowedNetworks</code>, or an internal domain and its ports to <code>allowedDomains</code>, instead.</p>
 ${discovery}
 <p class="note"><code>localhost</code> and private addresses resolve on the machine running OpenChamber, not on your device.</p>`] : [`Can't open ${origin ?? "this address"}`, `<h1>This address can't be opened</h1>
 <p>${shownOrigin ? `${shownOrigin}: ` : ""}${escapeHtml(reason)}.</p>`];
@@ -8415,6 +8419,17 @@ var parseAllowedNetwork = (value, index) => {
 		ports: parsePorts(value.ports, label)
 	});
 };
+var DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/;
+var parseAllowedDomain = (value, index) => {
+	const label = `config.allowedDomains[${index}]`;
+	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object with domain and ports`);
+	const domain = typeof value.domain === "string" ? value.domain.trim().toLowerCase().replace(/\.$/, "") : "";
+	if (!DOMAIN_PATTERN.test(domain) || net.isIP(domain)) throw new Error(`${label}.domain must be a DNS name with at least two labels, such as intranet.example`);
+	return Object.freeze({
+		domain,
+		ports: parsePorts(value.ports, label)
+	});
+};
 var MAX_IDLE_MINUTES = 1440;
 var MAX_SCOPES = 16;
 var parseBound = (value, label, max) => {
@@ -8429,6 +8444,7 @@ var parseConfig = (value) => {
 	if (chromePath !== void 0 && (typeof chromePath !== "string" || chromePath.trim().length === 0)) throw new Error("config.chromePath must be a non-empty string when provided");
 	if (value.allowedOrigins !== void 0 && !Array.isArray(value.allowedOrigins)) throw new Error("config.allowedOrigins must be an array");
 	if (value.allowedNetworks !== void 0 && !Array.isArray(value.allowedNetworks)) throw new Error("config.allowedNetworks must be an array");
+	if (value.allowedDomains !== void 0 && !Array.isArray(value.allowedDomains)) throw new Error("config.allowedDomains must be an array");
 	if (value.discoverDevServers !== void 0 && typeof value.discoverDevServers !== "boolean") throw new Error("config.discoverDevServers must be true or false");
 	if (value.noSandbox !== void 0 && typeof value.noSandbox !== "boolean") throw new Error("config.noSandbox must be true or false");
 	if (value.projectProfiles !== void 0 && typeof value.projectProfiles !== "boolean") throw new Error("config.projectProfiles must be true or false");
@@ -8444,6 +8460,7 @@ var parseConfig = (value) => {
 		chromePath: chromePath?.trim() ?? null,
 		allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
 		allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
+		allowedDomains: Object.freeze((value.allowedDomains ?? []).map(parseAllowedDomain)),
 		discoverDevServers: value.discoverDevServers === true,
 		noSandbox: value.noSandbox === true,
 		...value.projectProfiles === true ? { projectProfiles: true } : {},
@@ -8474,6 +8491,10 @@ var originGrants = (allowedOrigins) => allowedOrigins.map((origin) => {
 		protocol: url.protocol
 	};
 });
+var domainGrants = (allowedDomains) => allowedDomains.map(({ domain, ports }) => ({
+	domain,
+	ports
+}));
 var networkGrants = (allowedNetworks) => allowedNetworks.map(({ address, prefix, ports }) => {
 	const block = new net.BlockList();
 	block.addSubnet(address, prefix, "ipv4");
@@ -8965,14 +8986,18 @@ var profileContext = async (cdp) => {
 	if (!id) throw new Error("Chrome reported no page in its profile's own browser context");
 	return id;
 };
-var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null, profile = null, basicAuth = null, authCommand = null } = {}) => {
+var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], allowedDomains = [], configPath = null, devServers = null, profile = null, basicAuth = null, authCommand = null } = {}) => {
 	const chrome = profile ? null : createChromeProcess({
 		chromePath,
 		extensions,
 		noSandbox
 	});
 	const proxy = profile ? null : createPolicyProxy({
-		grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
+		grants: [
+			...originGrants(allowedOrigins),
+			...networkGrants(allowedNetworks),
+			...domainGrants(allowedDomains)
+		],
 		configPath,
 		devServerGrants: devServers ? () => devServers.grants() : null
 	});
@@ -10026,8 +10051,12 @@ var settle = (map, id, work) => {
 	});
 	return work;
 };
-var createProjectProfiles = ({ root, chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null }) => {
-	const grants = [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)];
+var createProjectProfiles = ({ root, chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], allowedDomains = [], configPath = null, devServers = null }) => {
+	const grants = [
+		...originGrants(allowedOrigins),
+		...networkGrants(allowedNetworks),
+		...domainGrants(allowedDomains)
+	];
 	const projects = /* @__PURE__ */ new Map();
 	let closed = false;
 	const closings = /* @__PURE__ */ new Map();
