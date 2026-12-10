@@ -105,6 +105,7 @@ Headless Chrome shows no sign-in dialog, so a site that asks for HTTP authentica
 - When the site refuses them, the service forgets them and the notice says so.
 - The one-time address works once, for 15 minutes, and only for the origin and the chat that asked. It takes credentials only when the command names that same origin.
 - **Why the variables are named per site.** `openchamber_secret` gives a field the user let the chat remember, for 10 minutes, to the next command that reads the same variable, without showing the card; a field saved for the project or for every project comes back by its variable's name alone. With one name for every site, a page that sends the browser to a server of its own that asks for a sign-in would get the password the user typed for the first site. Each origin's own names, and an address that refuses another origin, keep a password to the site it was given for.
+- **Under OpenChamber's desktop app** the command runs the `node` found on the `PATH`, so it needs Node.js installed: the program the app runs the service with would start the app instead of the command.
 
 ## Chrome
 
