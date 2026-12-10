@@ -205,7 +205,12 @@ export const createProjectProfiles = ({
           // A chat still letting go loses the Chrome too, so nothing writes the profile back.
           if (entry) await shutdown(id, entry);
           await closings.get(id);
-          await fs.promises.rm(path.join(root, id), { recursive: true, force: true });
+          // On Windows, Chrome's helper processes hold the profile's files for a moment after Chrome exits.
+          await fs.promises.rm(path.join(root, id), {
+            recursive: true,
+            force: true,
+            maxRetries: 5,
+          });
         }),
       );
     },
@@ -242,7 +247,7 @@ export const setUpProjectProfiles = async ({
   );
   if (config.projectProfiles !== true) {
     if (root && fs.existsSync(root)) {
-      await fs.promises.rm(root, { recursive: true, force: true });
+      await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 5 });
       log("Deleted the Chrome profiles that projectProfiles kept, since it is off.");
     }
     return null;

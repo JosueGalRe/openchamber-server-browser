@@ -7188,7 +7188,8 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 		profileDir = null;
 		if (!keptProfile) await fs.promises.rm(directory, {
 			recursive: true,
-			force: true
+			force: true,
+			maxRetries: 5
 		});
 	};
 	const killChild = () => {
@@ -10181,7 +10182,8 @@ var createProjectProfiles = ({ root, chromePath = null, extensions = [], noSandb
 				await closings.get(id);
 				await fs.promises.rm(path.join(root, id), {
 					recursive: true,
-					force: true
+					force: true,
+					maxRetries: 5
 				});
 			}));
 		},
@@ -10199,7 +10201,8 @@ var setUpProjectProfiles = async ({ config, dataDir, devServers = null, log = co
 		if (root && fs.existsSync(root)) {
 			await fs.promises.rm(root, {
 				recursive: true,
-				force: true
+				force: true,
+				maxRetries: 5
 			});
 			log("Deleted the Chrome profiles that projectProfiles kept, since it is off.");
 		}

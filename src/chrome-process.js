@@ -449,7 +449,9 @@ export const createChromeProcess = ({
     if (!profileDir) return;
     const directory = profileDir;
     profileDir = null;
-    if (!keptProfile) await fs.promises.rm(directory, { recursive: true, force: true });
+    // On Windows, Chrome's helper processes hold the profile's files for a moment after Chrome exits.
+    if (!keptProfile)
+      await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 5 });
   };
 
   const killChild = () => {
