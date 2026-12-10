@@ -200,9 +200,12 @@ test(
   },
 );
 
-// A page serving the body it is given, for one test's own frames.
-const servePage = async (context, body) => {
-  const server = await listen((request, response) => response.end(html(body, "Frames")));
+// One test's own pages, by path, on one origin.
+const servePages = async (context, pages) => {
+  const server = await listen((request, response) => {
+    if (!(request.url in pages)) response.statusCode = 404;
+    response.end(html(pages[request.url] ?? "", "Frames"));
+  });
   context.onTestFinished(() => close(server));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [origin] });
@@ -210,6 +213,10 @@ const servePage = async (context, body) => {
   await runtime.perform("browser.open", { url: `${origin}/` });
   return runtime;
 };
+
+// Each document notes the clicks it takes in its #out: the element's id, and whether by hand.
+const noteClicks = `<p id="out"></p><script>document.addEventListener("click", (event) => { document.querySelector("#out").textContent += (event.target.id || event.target.tagName) + (event.isTrusted ? " by hand" : "") + ";"; }, true)</script>`;
+const flat = "<style>body { margin: 0 } iframe { border: 0; display: block }</style>";
 
 test(
   "refuses a label a frame past the snapshot's first twelve also has",
@@ -221,7 +228,7 @@ test(
       (_, index) =>
         `<iframe srcdoc="<button>${index === 0 || index === 12 ? "Pay" : `Other ${index}`}</button>" width="90" height="40"></iframe>`,
     ).join("");
-    const runtime = await servePage(context, `<p>Many frames</p>${frames}`);
+    const runtime = await servePages(context, { "/": `<p>Many frames</p>${frames}` });
 
     // When the agent takes a snapshot, then it lists twelve and says there are more.
     const snapshot = await runtime.perform("browser.snapshot", {});
@@ -233,5 +240,28 @@ test(
       runtime.perform("browser.click", { text: "Pay" }),
       /2 frames have a clickable element with the label Pay/,
     );
+  },
+);
+
+test(
+  "clicks where the element shows in a same-site frame inside another",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given frame b inside frame a, each away from the corner of the document that embeds it.
+    const runtime = await servePages(context, {
+      "/": `${flat}${noteClicks}<div style="padding: 50px 0 0 60px"><iframe src="/a" width="600" height="400"></iframe></div>`,
+      "/a": `${flat}${noteClicks}<div style="padding: 30px 0 0 40px"><iframe src="/b" width="400" height="200"></iframe></div>`,
+      "/b": `${flat}<button id="target">Target</button>${noteClicks}`,
+    });
+    const { frames } = await runtime.perform("browser.snapshot", {});
+    const a = frames.find((frame) => frame.url.endsWith("/a"));
+    const b = frames.find((frame) => frame.url.endsWith("/b"));
+
+    // When the agent clicks the button in b, then b takes the click, and neither a nor the page does.
+    await runtime.perform("browser.click", { selector: `${b.selector} >> #target` });
+    const out = async (selector) => (await runtime.perform("browser.snapshot", { selector })).text;
+    assert.equal(await out(`${b.selector} >> #out`), "target by hand;");
+    assert.equal(await out(`${a.selector} >> #out`), "");
+    assert.equal(await out("#out"), "");
   },
 );

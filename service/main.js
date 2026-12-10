@@ -2770,30 +2770,18 @@ var findFrame = async (page, key) => {
 	return matches[0];
 };
 var frameInputOrigin = async (page, frame) => {
+	if (!frame.localParentId) return {
+		sessionId: frame.sessionId,
+		x: 0,
+		y: 0
+	};
 	const send = (method, params) => page.cdp.sendSession(frame.sessionId, method, params);
-	let x = 0;
-	let y = 0;
-	let frameId = frame.id;
-	let parentId = frame.localParentId;
-	const parents = /* @__PURE__ */ new Map();
-	if (parentId) {
-		const { frameTree } = await send("Page.getFrameTree");
-		walkTree(frameTree, (node, depth) => {
-			parents.set(node.id, depth === 0 ? null : node.parentId ?? null);
-		});
-	}
-	for (let depth = 0; parentId && depth <= MAX_FRAME_DEPTH; depth += 1) {
-		const { backendNodeId } = await send("DOM.getFrameOwner", { frameId });
-		const { model } = await send("DOM.getBoxModel", { backendNodeId });
-		x += model.content[0];
-		y += model.content[1];
-		frameId = parentId;
-		parentId = parents.get(frameId) ?? null;
-	}
+	const { backendNodeId } = await send("DOM.getFrameOwner", { frameId: frame.id });
+	const { model } = await send("DOM.getBoxModel", { backendNodeId });
 	return {
 		sessionId: frame.sessionId,
-		x,
-		y
+		x: model.content[0],
+		y: model.content[1]
 	};
 };
 var evaluateInFrame = async (page, frame, expression) => {

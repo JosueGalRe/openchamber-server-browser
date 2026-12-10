@@ -123,30 +123,15 @@ export const findFrame = async (page, key) => {
 
 // Where a point in the frame's viewport lies for input. Chrome takes input for
 // a cross-site frame on that frame's own session, in the coordinates of its
-// process's root frame, so only the same-process frames between add their
-// offsets: each one's content box inside the frame that embeds it.
+// process's root frame. DOM.getBoxModel gives a box in those coordinates
+// already, so a frame inside the same process adds only its own element's
+// content box, however deep it sits.
 export const frameInputOrigin = async (page, frame) => {
+  if (!frame.localParentId) return { sessionId: frame.sessionId, x: 0, y: 0 };
   const send = (method, params) => page.cdp.sendSession(frame.sessionId, method, params);
-  let x = 0;
-  let y = 0;
-  let frameId = frame.id;
-  let parentId = frame.localParentId;
-  const parents = new Map();
-  if (parentId) {
-    const { frameTree } = await send("Page.getFrameTree");
-    walkTree(frameTree, (node, depth) => {
-      parents.set(node.id, depth === 0 ? null : (node.parentId ?? null));
-    });
-  }
-  for (let depth = 0; parentId && depth <= MAX_FRAME_DEPTH; depth += 1) {
-    const { backendNodeId } = await send("DOM.getFrameOwner", { frameId });
-    const { model } = await send("DOM.getBoxModel", { backendNodeId });
-    x += model.content[0];
-    y += model.content[1];
-    frameId = parentId;
-    parentId = parents.get(frameId) ?? null;
-  }
-  return { sessionId: frame.sessionId, x, y };
+  const { backendNodeId } = await send("DOM.getFrameOwner", { frameId: frame.id });
+  const { model } = await send("DOM.getBoxModel", { backendNodeId });
+  return { sessionId: frame.sessionId, x: model.content[0], y: model.content[1] };
 };
 
 export const evaluateInFrame = async (page, frame, expression) => {
