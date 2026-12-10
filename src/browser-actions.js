@@ -14,7 +14,7 @@ import {
   listFrames,
   MAX_FRAMES,
   parseFrameSelector,
-} from "./frames.js";
+} from "./iframes.js";
 import { viewportSummary } from "./viewports.js";
 
 const OPEN_SETTLE_MS = 30_000;
@@ -139,7 +139,7 @@ const snapshotFrames = async (page, signal) => {
       const data = await runFrameScript(
         page,
         frame,
-        buildSnapshotScript({ maxText: 0, maxElements: 0 }),
+        buildSnapshotScript({}, { maxText: 0, maxElements: 0 }),
         signal,
       );
       const elements = data.interactiveElementsOnPage ?? 0;
@@ -192,7 +192,7 @@ const clickByText = async (page, parameters, signal) => {
     return { frame: null, data: await runPageScript(page, buildClickScript(parameters), signal) };
   } catch (error) {
     if (signal?.aborted || !/No clickable element has the label/.test(error.message)) throw error;
-    const frames = (await withAbort(signal, listFrames(page))).slice(0, MAX_FRAMES);
+    const frames = await withAbort(signal, listFrames(page));
     const having = [];
     for (const frame of frames) {
       try {
@@ -212,6 +212,7 @@ const clickByText = async (page, parameters, signal) => {
       throw new Error(
         `${having.length} frames have a clickable element with the label ${parameters.text} ` +
           `(${having.map((frame) => frameSelector(frame.key)).join(", ")}); click it with a selector from browser.snapshot of that frame`,
+        { cause: error },
       );
     }
     throw error;

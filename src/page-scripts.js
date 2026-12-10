@@ -106,13 +106,13 @@ const HELPERS = `
 
 export const wrapPageScript = (body) => `(() => {\n${HELPERS}\n${body}\n})()`;
 
-export const buildSnapshotScript = ({
-  selector,
-  maxText = MAX_TEXT_CHARS,
-  maxElements = MAX_ELEMENTS,
-} = {}) =>
+// The limits are a second argument, which the agent's parameters never reach.
+export const buildSnapshotScript = (
+  { selector } = {},
+  { maxText = MAX_TEXT_CHARS, maxElements = MAX_ELEMENTS } = {},
+) =>
   wrapPageScript(`
-  MAX_ELEMENTS = ${Number(maxElements)};
+  MAX_ELEMENTS = ${maxElements};
   var scopeSelector = ${JSON.stringify(selector ?? "")};
   var root = document;
   if (scopeSelector) {
@@ -163,9 +163,9 @@ export const buildSnapshotScript = ({
     ok: true, url: String(location.href), title: String(document.title || ''),
     scope: scopeSelector || 'document', scrollY: Math.round(window.scrollY),
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
-    text: text.slice(0, ${Number(maxText)}), elements: elements
+    text: text.slice(0, ${maxText}), elements: elements
   };
-  if (text.length > ${Number(maxText)}) { result.textTruncated = true; result.textTotalChars = text.length; }
+  if (text.length > ${maxText}) { result.textTruncated = true; result.textTotalChars = text.length; }
   if (visibleTotal > elements.length) { result.elementsTruncated = true; result.interactiveElementsOnPage = visibleTotal; }
   return result;
 `);

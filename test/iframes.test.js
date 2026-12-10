@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { createBrowserRuntime } from "../src/browser-runtime.js";
 import { resolveChromePath } from "../src/chrome-process.js";
-import { frameKey, frameSelector, parseFrameSelector } from "../src/frames.js";
+import { frameKey, frameSelector, parseFrameSelector } from "../src/iframes.js";
 
 let chromePath = null;
 try {
@@ -109,9 +109,9 @@ test(
   async (context) => {
     // Given a page that embeds a sign-in form from another site.
     const sites = await startSites();
-    context.after(() => Promise.all([close(sites.top), close(sites.partner)]));
+    context.onTestFinished(() => Promise.all([close(sites.top), close(sites.partner)]));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: sites.allowedOrigins });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: sites.url });
 
     // When the agent takes a snapshot, then the top page reads as before, and
@@ -125,7 +125,7 @@ test(
     assert.ok(partner.elements >= 3 && partner.textChars > 0, JSON.stringify(partner));
     assert.ok(
       snapshot.frames.every(
-        (frame) => Object.keys(frame).sort().join() === "elements,selector,textChars,url",
+        (frame) => Object.keys(frame).toSorted().join() === "elements,selector,textChars,url",
       ),
       "no frame content in the page snapshot",
     );
@@ -196,6 +196,42 @@ test(
     await assert.rejects(
       runtime.perform("browser.click", { selector: `${partner.selector} >> #missing` }),
       /No element matches #missing/,
+    );
+  },
+);
+
+// A page serving the body it is given, for one test's own frames.
+const servePage = async (context, body) => {
+  const server = await listen((request, response) => response.end(html(body, "Frames")));
+  context.onTestFinished(() => close(server));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [origin] });
+  context.onTestFinished(() => runtime.close());
+  await runtime.perform("browser.open", { url: `${origin}/` });
+  return runtime;
+};
+
+test(
+  "refuses a label a frame past the snapshot's first twelve also has",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given thirteen frames, where the first and the last have a Pay button.
+    const frames = Array.from(
+      { length: 13 },
+      (_, index) =>
+        `<iframe srcdoc="<button>${index === 0 || index === 12 ? "Pay" : `Other ${index}`}</button>" width="90" height="40"></iframe>`,
+    ).join("");
+    const runtime = await servePage(context, `<p>Many frames</p>${frames}`);
+
+    // When the agent takes a snapshot, then it lists twelve and says there are more.
+    const snapshot = await runtime.perform("browser.snapshot", {});
+    assert.equal(snapshot.frames.length, 12);
+    assert.equal(snapshot.framesOnPage, 13);
+
+    // When it clicks Pay by its label, then no frame takes it.
+    await assert.rejects(
+      runtime.perform("browser.click", { text: "Pay" }),
+      /2 frames have a clickable element with the label Pay/,
     );
   },
 );

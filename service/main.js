@@ -2386,8 +2386,8 @@ var HELPERS = `
   };
 `;
 var wrapPageScript = (body) => `(() => {\n${HELPERS}\n${body}\n})()`;
-var buildSnapshotScript = ({ selector, maxText = MAX_TEXT_CHARS, maxElements = MAX_ELEMENTS } = {}) => wrapPageScript(`
-  MAX_ELEMENTS = ${Number(maxElements)};
+var buildSnapshotScript = ({ selector } = {}, { maxText = MAX_TEXT_CHARS, maxElements = MAX_ELEMENTS } = {}) => wrapPageScript(`
+  MAX_ELEMENTS = ${maxElements};
   var scopeSelector = ${JSON.stringify(selector ?? "")};
   var root = document;
   if (scopeSelector) {
@@ -2438,9 +2438,9 @@ var buildSnapshotScript = ({ selector, maxText = MAX_TEXT_CHARS, maxElements = M
     ok: true, url: String(location.href), title: String(document.title || ''),
     scope: scopeSelector || 'document', scrollY: Math.round(window.scrollY),
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
-    text: text.slice(0, ${Number(maxText)}), elements: elements
+    text: text.slice(0, ${maxText}), elements: elements
   };
-  if (text.length > ${Number(maxText)}) { result.textTruncated = true; result.textTotalChars = text.length; }
+  if (text.length > ${maxText}) { result.textTruncated = true; result.textTotalChars = text.length; }
   if (visibleTotal > elements.length) { result.elementsTruncated = true; result.interactiveElementsOnPage = visibleTotal; }
   return result;
 `);
@@ -2682,7 +2682,7 @@ var buildInspectScript = ({ selector }) => wrapPageScript(`
     inViewport: rect.bottom > 0 && rect.top < window.innerHeight, styles: styles
   };
 `);
-// src/frames.js
+// src/iframes.js
 var WORLD_NAME = "openchamber-agent-frames";
 var FRAME_KEY_LENGTH = 8;
 var MAX_FRAME_DEPTH = 6;
@@ -2748,10 +2748,13 @@ var listFrames = async (page) => {
 	let targets = [];
 	try {
 		targets = (await page.cdp.send("Target.getTargets")).targetInfos ?? [];
+		const live = new Set(targets.map((info) => info.targetId));
+		const sessions = sessionsOf(page.cdp);
+		for (const targetId of sessions.keys()) if (!live.has(targetId)) sessions.delete(targetId);
 	} catch {}
 	const iframes = targets.filter((info) => info.type === "iframe");
 	const owners = [page.targetId];
-	for (let index = 0; index < owners.length && frames.length < 24; index += 1) for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
+	for (let index = 0; index < owners.length; index += 1) for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
 		if (owners.includes(info.targetId)) continue;
 		try {
 			await addTree(await attachFrameTarget(page.cdp, info.targetId), info.targetId, true);
@@ -2893,7 +2896,7 @@ var snapshotFrames = async (page, signal) => {
 	for (const frame of frames.slice(0, 12)) {
 		signal?.throwIfAborted();
 		try {
-			const data = await runFrameScript(page, frame, buildSnapshotScript({
+			const data = await runFrameScript(page, frame, buildSnapshotScript({}, {
 				maxText: 0,
 				maxElements: 0
 			}), signal);
@@ -2946,7 +2949,7 @@ var clickByText = async (page, parameters, signal) => {
 		};
 	} catch (error) {
 		if (signal?.aborted || !/No clickable element has the label/.test(error.message)) throw error;
-		const frames = (await withAbort(signal, listFrames(page))).slice(0, 12);
+		const frames = await withAbort(signal, listFrames(page));
 		const having = [];
 		for (const frame of frames) try {
 			if ((await runFrameScript(page, frame, buildHasLabelScript(parameters), signal)).found) having.push(frame);
@@ -2957,7 +2960,7 @@ var clickByText = async (page, parameters, signal) => {
 			frame: having[0],
 			data: await runFrameScript(page, having[0], buildClickScript(parameters), signal)
 		};
-		if (having.length > 1) throw new Error(`${having.length} frames have a clickable element with the label ${parameters.text} (${having.map((frame) => frameSelector(frame.key)).join(", ")}); click it with a selector from browser.snapshot of that frame`);
+		if (having.length > 1) throw new Error(`${having.length} frames have a clickable element with the label ${parameters.text} (${having.map((frame) => frameSelector(frame.key)).join(", ")}); click it with a selector from browser.snapshot of that frame`, { cause: error });
 		throw error;
 	}
 };

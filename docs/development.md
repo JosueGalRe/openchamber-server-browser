@@ -32,6 +32,7 @@ The stack's versions and the files whose first line says they are shared with th
 | `src/browser-runtime.js`                                                            | One scope's Chrome: tabs, viewports, pixel ratio, commands                                       |
 | `src/surface.js`                                                                    | Screencast frames and viewer input                                                               |
 | `src/browser-actions.js`                                                            | The agent's `browser.*` actions                                                                  |
+| `src/iframes.js`                                                                    | The page's frames, cross-site ones too, for the agent's actions                                  |
 | `src/chrome-process.js`                                                             | Launching Chrome: executable, profile, User-Agent                                                |
 | `src/project-profiles.js`                                                           | With `projectProfiles` on, one Chrome per project on a kept profile                              |
 | `src/context-menu.js`                                                               | The viewer menu drawn inside pages                                                               |

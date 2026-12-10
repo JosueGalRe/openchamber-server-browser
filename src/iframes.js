@@ -88,10 +88,15 @@ export const listFrames = async (page) => {
   let targets = [];
   try {
     targets = (await page.cdp.send("Target.getTargets")).targetInfos ?? [];
+    // Chrome ends a frame's session with its target; the entry goes too.
+    const live = new Set(targets.map((info) => info.targetId));
+    const sessions = sessionsOf(page.cdp);
+    for (const targetId of sessions.keys()) if (!live.has(targetId)) sessions.delete(targetId);
   } catch {}
   const iframes = targets.filter((info) => info.type === "iframe");
   const owners = [page.targetId];
-  for (let index = 0; index < owners.length && frames.length < MAX_FRAMES * 2; index += 1) {
+  // Every frame, past the snapshot's MAX_FRAMES too: a click by label checks them all.
+  for (let index = 0; index < owners.length; index += 1) {
     for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
       if (owners.includes(info.targetId)) continue;
       try {
