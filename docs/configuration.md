@@ -98,12 +98,13 @@ Headless Chrome shows no sign-in dialog, so a site that asks for HTTP authentica
 - `origin` is an http(s) origin without a path. `passwordFile` is an absolute path. The service reads the file at each challenge, so a changed password needs no restart. One trailing line break is dropped.
 - OpenChamber starts the service without the host's environment variables, so a password comes from a file, not from a variable.
 
-**From the user, through the agent**, with `"basicAuthHandover": true`. When the page in a tab asks and the service has nothing for its origin, the agent finds a notice in `consoleProblems` of `browser.open` and `browser.snapshot`. The notice names the origin, a one-time address on the service, and the command that hands credentials over: `node <extension>/service/main.js basic-auth <address>`, reading `SERVER_BROWSER_USERNAME` and `SERVER_BROWSER_PASSWORD`. The agent runs it with OpenChamber's `openchamber_secret` tool (`secret.run`), so the user types the password on a private card and the agent never sees it. The agent then opens the page again.
+**From the user, through the agent**, with `"basicAuthHandover": true`. When the page in a tab asks and the service has nothing for its origin, the agent finds a notice in `consoleProblems` of `browser.open` and `browser.snapshot`. The notice names the origin, a one-time address on the service, and the command that hands credentials over: `node <extension>/service/main.js basic-auth <origin> <address>`, reading `SERVER_BROWSER_USERNAME_<h>` and `SERVER_BROWSER_PASSWORD_<h>`, where `<h>` is the first 32 hexadecimal characters of the origin's SHA-256, in capitals. The agent runs it with OpenChamber's `openchamber_secret` tool (`secret.run`): the user approves that command line, which shows the site's origin, and types the password on a private card, and the agent never sees it. The agent then opens the page again.
 
 - Only the page itself can ask. A frame inside it that asks for a sign-in gets the refusal, and the agent hears nothing of it.
-- Credentials the user hands over belong to that chat's browser and go when it closes. Another chat asks again; the card can remember the fields, so that takes one click.
+- Credentials the user hands over belong to that chat's browser and go when it closes. Another chat asks again; fields the user saved on the card for the site take one click.
 - When the site refuses them, the service forgets them and the notice says so.
-- The one-time address works once, for 15 minutes, and only for the origin and the chat that asked.
+- The one-time address works once, for 15 minutes, and only for the origin and the chat that asked. It takes credentials only when the command names that same origin.
+- **Why the variables are named per site.** `openchamber_secret` gives a field the user let the chat remember, for 10 minutes, to the next command that reads the same variable, without showing the card; a field saved for the project or for every project comes back by its variable's name alone. With one name for every site, a page that sends the browser to a server of its own that asks for a sign-in would get the password the user typed for the first site. Each origin's own names, and an address that refuses another origin, keep a password to the site it was given for.
 
 ## Chrome
 

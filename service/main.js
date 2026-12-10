@@ -534,8 +534,6 @@ var readSurfaceResizeRequest = (body) => {
 };
 // src/basic-auth.js
 var BASIC_AUTH_PATH_PREFIX = "/basic-auth/";
-var BASIC_AUTH_USERNAME_ENV = "SERVER_BROWSER_USERNAME";
-var BASIC_AUTH_PASSWORD_ENV = "SERVER_BROWSER_PASSWORD";
 var CHALLENGE_TTL_MS = 9e5;
 var MAX_CHALLENGES = 32;
 var FIELD_MAX = 1024;
@@ -565,6 +563,13 @@ var originOf$1 = (value) => {
 	} catch {
 		return null;
 	}
+};
+var basicAuthEnv = (origin) => {
+	const hash = crypto.createHash("sha256").update(origin).digest("hex").slice(0, 32).toUpperCase();
+	return {
+		username: `SERVER_BROWSER_USERNAME_${hash}`,
+		password: `SERVER_BROWSER_PASSWORD_${hash}`
+	};
 };
 var readPasswordFile = (file) => {
 	try {
@@ -618,7 +623,8 @@ var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.n
 				prune();
 				for (const [id, challenge] of challenges) if (challenge.owner === owner && challenge.origin === key) return {
 					id,
-					url: intakeUrl(id)
+					url: intakeUrl(id),
+					origin: key
 				};
 				if (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
 				const id = crypto.randomBytes(32).toString("base64url");
@@ -629,7 +635,8 @@ var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.n
 				});
 				return {
 					id,
-					url: intakeUrl(id)
+					url: intakeUrl(id),
+					origin: key
 				};
 			},
 			close() {
@@ -649,7 +656,8 @@ var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.n
 			prune();
 			const challenge = challenges.get(id);
 			if (!challenge || challenge.owner.closed) return null;
-			const { username, password } = body ?? {};
+			const { origin, username, password } = body ?? {};
+			if (origin !== challenge.origin) return null;
 			if (typeof username !== "string" || typeof password !== "string") return null;
 			if (username.length === 0 || username.length > FIELD_MAX || password.length > FIELD_MAX) return null;
 			challenges.delete(id);
@@ -664,34 +672,38 @@ var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.n
 var authNoticeText = ({ origin, intakeUrl, nodePath, entryPath, rejected }) => {
 	const first = rejected ? `${origin} refused the username and password the browser had.` : `${origin} asks for a username and password (HTTP authentication), and the browser has none for it.`;
 	if (!intakeUrl) return `${first} Add it to basicAuth in the extension's config.json.`;
+	const names = basicAuthEnv(origin);
 	return `${first} Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, args ${JSON.stringify([
 		entryPath,
 		"basic-auth",
+		origin,
 		intakeUrl
-	])}, inputs with env ${BASIC_AUTH_USERNAME_ENV} and ${BASIC_AUTH_PASSWORD_ENV}. Then open the page again. Never ask for the password in the chat.`;
+	])}, inputs with env ${names.username} for the username and ${names.password} for the password, labeled with ${origin}. Then open the page again. Never ask for the password in the chat.`;
 };
 var runBasicAuthCommand = async (args, env = process.env) => {
-	const [intakeUrl] = args;
+	const [origin, intakeUrl] = args;
 	let url;
 	try {
 		url = new URL(intakeUrl);
 	} catch {
 		url = null;
 	}
-	if (!url || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.pathname.startsWith("/basic-auth/")) {
-		console.error("Usage: basic-auth <the http://127.0.0.1 address from the browser notice>");
+	if (typeof origin !== "string" || originOf$1(origin) !== origin || !url || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.pathname.startsWith("/basic-auth/")) {
+		console.error("Usage: basic-auth <origin> <the http://127.0.0.1 address>, both as the browser notice gives them");
 		return 2;
 	}
-	const username = env[BASIC_AUTH_USERNAME_ENV];
-	const password = env["SERVER_BROWSER_PASSWORD"] ?? "";
+	const names = basicAuthEnv(origin);
+	const username = env[names.username];
+	const password = env[names.password] ?? "";
 	if (!username) {
-		console.error(`${BASIC_AUTH_USERNAME_ENV} is empty`);
+		console.error(`${names.username} is empty`);
 		return 2;
 	}
 	const response = await fetch(url, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
+			origin,
 			username,
 			password
 		})
@@ -704,7 +716,7 @@ var runBasicAuthCommand = async (args, env = process.env) => {
 		console.log("The browser has the credentials. Open the page again.");
 		return 0;
 	}
-	console.error(response.status === 404 ? "That address expired or was used. Open the page again for a new one." : `The browser service did not answer (${response.status || response.error?.message}).`);
+	console.error(response.status === 404 ? `That address expired, was used, or is not for ${origin}. Open the page again for a new one.` : `The browser service did not answer (${response.status || response.error?.message}).`);
 	return 1;
 };
 // src/inspector-format.js
@@ -8980,16 +8992,19 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			return;
 		}
 		current.authAnswered.delete(params.requestId);
-		if (params.resourceType === "Document" && params.frameId === current.mainFrameId) current.authNotice = {
-			origin,
-			message: authNoticeText({
+		if (params.resourceType === "Document" && params.frameId === current.mainFrameId) {
+			const intake = basicAuth.challenge(origin);
+			current.authNotice = {
 				origin,
-				intakeUrl: basicAuth.challenge(origin)?.url ?? null,
-				nodePath: authCommand?.nodePath ?? "node",
-				entryPath: authCommand?.entryPath ?? "service/main.js",
-				rejected
-			})
-		};
+				message: authNoticeText({
+					origin: intake?.origin ?? origin,
+					intakeUrl: intake?.url ?? null,
+					nodePath: authCommand?.nodePath ?? "node",
+					entryPath: authCommand?.entryPath ?? "service/main.js",
+					rejected
+				})
+			};
+		}
 		respond({ response: "CancelAuth" });
 	};
 	const handleEvent = (event) => {

@@ -481,7 +481,8 @@ export const createBrowserRuntime = ({
       current.authNotice = {
         origin,
         message: authNoticeText({
-          origin,
+          // The command names the origin as the store keeps it.
+          origin: intake?.origin ?? origin,
           intakeUrl: intake?.url ?? null,
           nodePath: authCommand?.nodePath ?? "node",
           entryPath: authCommand?.entryPath ?? "service/main.js",
