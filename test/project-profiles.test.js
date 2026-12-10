@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, test } from "vite-plus/test";
+import { createBasicAuthStore } from "../src/basic-auth.js";
 import { createBrowserManager } from "../src/browser-manager.js";
 import { createBrowserRuntime } from "../src/browser-runtime.js";
 import { createChromeProcess, resolveChromePath } from "../src/chrome-process.js";
@@ -305,6 +306,96 @@ test("forgets a project's kept profile from Work Status", needsChrome, async (co
   );
   assert.equal(await whoAmI(manager, origin, chat(main, "ses_after")), "signed out");
 });
+
+// An HTTP sign-in handed over in one chat is shared as docs/security.md says:
+// Chrome keeps it in the project's Chrome's memory, not on the kept profile.
+test(
+  "shares an HTTP sign-in handed over in one chat with the project's chats until Forget, and with no other project",
+  needsChrome,
+  async (context) => {
+    const good = `Basic ${Buffer.from("ada:pw").toString("base64")}`;
+    const server = http.createServer((request, response) => {
+      response.writeHead(request.headers.authorization === good ? 200 : 401, {
+        "www-authenticate": 'Basic realm="x"',
+        "content-type": "text/html",
+      });
+      response.end(
+        request.headers.authorization === good ? "<title>Granted</title>" : "<title>Denied</title>",
+      );
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    context.onTestFinished(() => new Promise((resolve) => server.close(resolve)));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const { main, worktree, other } = projects();
+    const root = path.join(temporaryFolder("server-browser-data-"), "profiles");
+    // The service's wiring with projectProfiles and the hand-over on.
+    const store = createBasicAuthStore({ handover: true });
+    store.setIntakeBase("http://127.0.0.1:9");
+    const stores = new Map();
+    const wire = () => {
+      const profiles = createProjectProfiles({ root, chromePath, allowedOrigins: [origin] });
+      const manager = createBrowserManager({
+        createRuntime: (current) => {
+          const basicAuth = store.scope();
+          stores.set(current.sessionId, basicAuth);
+          return createBrowserRuntime({
+            chromePath,
+            allowedOrigins: [origin],
+            basicAuth,
+            profile: profiles.acquire(current.directory),
+          });
+        },
+      });
+      return { profiles, manager };
+    };
+    let { profiles, manager } = wire();
+    context.onTestFinished(() => manager.close());
+    const open = (current) =>
+      manager.perform("browser.open", { url: `${origin}/` }, undefined, current);
+
+    // Given the user hands credentials over in one chat of the project.
+    const first = chat(main, "ses_first");
+    const denied = await open(first);
+    assert.equal(denied.title, "Denied");
+    const id = /\/basic-auth\/([\w-]{43})/.exec(denied.consoleProblems[0].message)[1];
+    assert.equal(store.accept(id, { origin, username: "ada", password: "pw" }), origin);
+    assert.equal((await open(first)).title, "Granted");
+
+    // Then the project's other chats get in, its worktree's included, though the service's
+    // copy stays with the chat that asked; another project's chat does not.
+    const second = chat(main, "ses_second");
+    assert.equal((await open(second)).title, "Granted");
+    assert.equal((await open(chat(worktree, "ses_worktree"))).title, "Granted");
+    assert.equal(stores.get("ses_second").lookup(origin), null);
+    assert.equal((await open(chat(other, "ses_other"))).title, "Denied");
+
+    // It outlives the chat that asked, while the project's Chrome runs.
+    await manager.closeScope(scopeOf(manager, first).id);
+    assert.equal(stores.get("ses_first").lookup(origin), null);
+    assert.equal((await open(second)).title, "Granted");
+
+    // Forget drops it with the project's Chrome.
+    const status = createStatusSection({
+      runtime: manager,
+      profiles,
+      readMemory: async () => null,
+    });
+    await status.act(`forget-${profileId(main)}`);
+    assert.equal((await open(chat(main, "ses_after_forget"))).title, "Denied");
+
+    // It never reaches the kept profile: a sign-in in a chat, then a restart, and the
+    // project's next chat is asked again.
+    const again = chat(main, "ses_again");
+    const deniedAgain = await open(again);
+    const idAgain = /\/basic-auth\/([\w-]{43})/.exec(deniedAgain.consoleProblems[0].message)[1];
+    store.accept(idAgain, { origin, username: "ada", password: "pw" });
+    assert.equal((await open(again)).title, "Granted");
+    await profiles.close();
+    await manager.close();
+    ({ profiles, manager } = wire());
+    assert.equal((await open(chat(main, "ses_after_restart"))).title, "Denied");
+  },
+);
 
 test(
   "starts a chat that joins the project during a Forget on a new profile",
