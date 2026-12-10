@@ -6,6 +6,8 @@ test("defaults to no private origin grants", () => {
   const config = parseConfig({});
 
   assert.deepEqual(config, {
+    basicAuth: [],
+    basicAuthHandover: false,
     chromePath: null,
     allowedOrigins: [],
     allowedNetworks: [],

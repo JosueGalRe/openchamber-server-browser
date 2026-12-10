@@ -2,6 +2,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseBasicAuthEntry } from "./basic-auth.js";
 import { isPrivateAddress } from "./policy-proxy.js";
 
 const HTTP_PROTOCOLS = new Set(["http:", "https:"]);
@@ -123,7 +124,15 @@ export const parseConfig = (value) => {
   const idleMinutes = parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
   const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
   const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
+  if (value.basicAuth !== undefined && !Array.isArray(value.basicAuth)) {
+    throw new Error("config.basicAuth must be an array");
+  }
+  if (value.basicAuthHandover !== undefined && typeof value.basicAuthHandover !== "boolean") {
+    throw new Error("config.basicAuthHandover must be true or false");
+  }
   return Object.freeze({
+    basicAuth: Object.freeze((value.basicAuth ?? []).map(parseBasicAuthEntry)),
+    basicAuthHandover: value.basicAuthHandover === true,
     chromePath: chromePath?.trim() ?? null,
     allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),

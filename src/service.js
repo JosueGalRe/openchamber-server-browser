@@ -31,6 +31,7 @@ import {
   readWaitCheckRequest,
   readWaitStartRequest,
 } from "@openchamber/sdk";
+import { BASIC_AUTH_PATH_PREFIX } from "./basic-auth.js";
 import { readMenuTheme } from "./context-menu.js";
 import { checkHandbackWait, startHandbackWait } from "./handback-wait.js";
 import { pickLocale } from "./shared/i18n.ts";
@@ -226,7 +227,7 @@ const handleInspector = async (runtime, operation, request, url) => {
 
 // profiles, with projectProfiles on, gives Work Status each project's kept
 // profile, and stops each project's Chrome when the service stops.
-export const createService = ({ runtime, token, port = 0, profiles = null }) => {
+export const createService = ({ runtime, token, port = 0, profiles = null, basicAuth = null }) => {
   if (!runtime?.perform || !runtime?.close)
     throw new Error("createService requires a browser runtime");
   if (typeof token !== "string" || token.length === 0)
@@ -239,8 +240,27 @@ export const createService = ({ runtime, token, port = 0, profiles = null }) => 
   let closePromise = null;
 
   const handle = async (request, response, signal) => {
-    if (!authorized(request, token)) return text(response, 401, "Unauthorized\n");
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    // The one route without the bearer: the basic-auth command that secret.run
+    // starts has only the one-time address. A page cannot call it, since a
+    // browser always sends Origin on a POST.
+    if (
+      basicAuth &&
+      request.method === "POST" &&
+      url.pathname.startsWith(BASIC_AUTH_PATH_PREFIX) &&
+      request.headers.origin === undefined
+    ) {
+      const id = url.pathname.slice(BASIC_AUTH_PATH_PREFIX.length);
+      const small = Number(request.headers["content-length"]) <= 8_192;
+      const origin =
+        small && /^[\w-]{43}$/.test(id)
+          ? basicAuth.accept(id, await readObjectBody(request))
+          : null;
+      return origin
+        ? json(response, 200, { ok: true, origin })
+        : text(response, 404, "Not found\n");
+    }
+    if (!authorized(request, token)) return text(response, 401, "Unauthorized\n");
     const locale = pickLocale(url.searchParams.get("locale"));
 
     if (request.method === "GET" && url.pathname === "/health")

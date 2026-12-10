@@ -532,6 +532,181 @@ var readSurfaceResizeRequest = (body) => {
 		height: Math.round(height)
 	};
 };
+// src/basic-auth.js
+var BASIC_AUTH_PATH_PREFIX = "/basic-auth/";
+var BASIC_AUTH_USERNAME_ENV = "SERVER_BROWSER_USERNAME";
+var BASIC_AUTH_PASSWORD_ENV = "SERVER_BROWSER_PASSWORD";
+var CHALLENGE_TTL_MS = 9e5;
+var MAX_CHALLENGES = 32;
+var FIELD_MAX = 1024;
+var HTTP_PROTOCOLS$1 = /* @__PURE__ */ new Set(["http:", "https:"]);
+var parseBasicAuthEntry = (value, index) => {
+	const label = `config.basicAuth[${index}]`;
+	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object with origin, username and passwordFile`);
+	let url;
+	try {
+		url = new URL(value.origin);
+	} catch {
+		throw new Error(`${label}.origin is not a valid URL origin`);
+	}
+	if (!HTTP_PROTOCOLS$1.has(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw new Error(`${label}.origin must be an http(s) origin without credentials, path, query, or hash`);
+	if (typeof value.username !== "string" || value.username.length === 0 || value.username.length > FIELD_MAX) throw new Error(`${label}.username must be a non-empty string`);
+	if (typeof value.passwordFile !== "string" || !path.isAbsolute(value.passwordFile)) throw new Error(`${label}.passwordFile must be an absolute path`);
+	return Object.freeze({
+		origin: url.origin,
+		username: value.username,
+		passwordFile: value.passwordFile
+	});
+};
+var originOf$1 = (value) => {
+	try {
+		const url = new URL(value);
+		return HTTP_PROTOCOLS$1.has(url.protocol) ? url.origin : null;
+	} catch {
+		return null;
+	}
+};
+var readPasswordFile = (file) => {
+	try {
+		return fs.readFileSync(file, "utf8").replace(/\r?\n$/, "");
+	} catch {
+		return null;
+	}
+};
+var createBasicAuthStore = ({ entries = [], handover = false, now = () => Date.now() } = {}) => {
+	const challenges = /* @__PURE__ */ new Map();
+	let intakeBase = null;
+	const prune = () => {
+		const time = now();
+		for (const [id, challenge] of challenges) if (challenge.expires <= time) challenges.delete(id);
+	};
+	const intakeUrl = (id) => `${intakeBase}${BASIC_AUTH_PATH_PREFIX}${id}`;
+	const scope = () => {
+		const given = /* @__PURE__ */ new Map();
+		let closed = false;
+		const owner = {
+			given,
+			get closed() {
+				return closed;
+			}
+		};
+		return {
+			lookup(origin) {
+				const key = originOf$1(origin);
+				if (!key) return null;
+				const handed = given.get(key);
+				if (handed) return {
+					...handed,
+					from: "user"
+				};
+				const entry = entries.find((candidate) => candidate.origin === key);
+				if (!entry) return null;
+				const password = readPasswordFile(entry.passwordFile);
+				return password === null ? null : {
+					username: entry.username,
+					password,
+					from: "config"
+				};
+			},
+			reject(origin) {
+				const key = originOf$1(origin);
+				if (key) given.delete(key);
+			},
+			challenge(origin) {
+				const key = originOf$1(origin);
+				if (!handover || closed || !key || !intakeBase) return null;
+				prune();
+				for (const [id, challenge] of challenges) if (challenge.owner === owner && challenge.origin === key) return {
+					id,
+					url: intakeUrl(id)
+				};
+				if (challenges.size >= MAX_CHALLENGES) challenges.delete(challenges.keys().next().value);
+				const id = crypto.randomBytes(32).toString("base64url");
+				challenges.set(id, {
+					origin: key,
+					owner,
+					expires: now() + CHALLENGE_TTL_MS
+				});
+				return {
+					id,
+					url: intakeUrl(id)
+				};
+			},
+			close() {
+				closed = true;
+				given.clear();
+				for (const [id, challenge] of challenges) if (challenge.owner === owner) challenges.delete(id);
+			}
+		};
+	};
+	return {
+		enabled: handover || entries.length > 0,
+		setIntakeBase(base) {
+			intakeBase = base;
+		},
+		scope,
+		accept(id, body) {
+			prune();
+			const challenge = challenges.get(id);
+			if (!challenge || challenge.owner.closed) return null;
+			const { username, password } = body ?? {};
+			if (typeof username !== "string" || typeof password !== "string") return null;
+			if (username.length === 0 || username.length > FIELD_MAX || password.length > FIELD_MAX) return null;
+			challenges.delete(id);
+			challenge.owner.given.set(challenge.origin, {
+				username,
+				password
+			});
+			return challenge.origin;
+		}
+	};
+};
+var authNoticeText = ({ origin, intakeUrl, nodePath, entryPath, rejected }) => {
+	const first = rejected ? `${origin} refused the username and password the browser had.` : `${origin} asks for a username and password (HTTP authentication), and the browser has none for it.`;
+	if (!intakeUrl) return `${first} Add it to basicAuth in the extension's config.json.`;
+	return `${first} Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, args ${JSON.stringify([
+		entryPath,
+		"basic-auth",
+		intakeUrl
+	])}, inputs with env ${BASIC_AUTH_USERNAME_ENV} and ${BASIC_AUTH_PASSWORD_ENV}. Then open the page again. Never ask for the password in the chat.`;
+};
+var runBasicAuthCommand = async (args, env = process.env) => {
+	const [intakeUrl] = args;
+	let url;
+	try {
+		url = new URL(intakeUrl);
+	} catch {
+		url = null;
+	}
+	if (!url || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.pathname.startsWith("/basic-auth/")) {
+		console.error("Usage: basic-auth <the http://127.0.0.1 address from the browser notice>");
+		return 2;
+	}
+	const username = env[BASIC_AUTH_USERNAME_ENV];
+	const password = env["SERVER_BROWSER_PASSWORD"] ?? "";
+	if (!username) {
+		console.error(`${BASIC_AUTH_USERNAME_ENV} is empty`);
+		return 2;
+	}
+	const response = await fetch(url, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			username,
+			password
+		})
+	}).catch((error) => ({
+		ok: false,
+		status: 0,
+		error
+	}));
+	if (response.ok) {
+		console.log("The browser has the credentials. Open the page again.");
+		return 0;
+	}
+	console.error(response.status === 404 ? "That address expired or was used. Open the page again for a new one." : `The browser service did not answer (${response.status || response.error?.message}).`);
+	return 1;
+};
 // src/inspector-format.js
 var REDACTED = "[REDACTED]";
 var BODY_LIMIT = 8e3;
@@ -2621,12 +2796,15 @@ var createBrowserActions = (runtime) => async (action, parameters, signal) => {
 			throw error;
 		}
 		const settled = await load.promise && await waitForQuiet(page, OPEN_QUIET_MAX_MS, signal);
+		const info = await readPageInfo(page, signal);
+		const signIn = runtime.consoleProblems(page.targetId).filter((problem) => problem.source === "http-auth");
 		return {
-			...await readPageInfo(page, signal),
+			...info,
 			opened: true,
 			settled,
 			viewport: viewportSummary(runtime.viewport),
-			tabId: page.targetId
+			tabId: page.targetId,
+			...signIn.length > 0 ? { consoleProblems: signIn } : {}
 		};
 	}
 	if (action === "browser.close") return {
@@ -7937,7 +8115,11 @@ var parseConfig = (value) => {
 	const idleMinutes = parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
 	const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
 	const allowedOrigins = (value.allowedOrigins ?? []).map(parseAllowedOrigin);
+	if (value.basicAuth !== void 0 && !Array.isArray(value.basicAuth)) throw new Error("config.basicAuth must be an array");
+	if (value.basicAuthHandover !== void 0 && typeof value.basicAuthHandover !== "boolean") throw new Error("config.basicAuthHandover must be true or false");
 	return Object.freeze({
+		basicAuth: Object.freeze((value.basicAuth ?? []).map(parseBasicAuthEntry)),
+		basicAuthHandover: value.basicAuthHandover === true,
 		chromePath: chromePath?.trim() ?? null,
 		allowedOrigins: Object.freeze([...new Set(allowedOrigins)]),
 		allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
@@ -8433,10 +8615,17 @@ var createTab = (targetId, sessionId, openerId) => ({
 	navigationStale: false,
 	navigationTimer: null,
 	problems: [],
+	authNotice: null,
+	authAnswered: /* @__PURE__ */ new Set(),
 	compatibility: null,
 	lastActive: 0,
 	dialog: null
 });
+var problemsOf = (current) => current ? [...current.authNotice ? [{
+	level: "error",
+	message: current.authNotice.message,
+	source: "http-auth"
+}] : [], ...current.problems] : [];
 var isScopePage = (info, contextId) => info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
 var addProblem = (current, problem) => {
 	if (!problem.message) return;
@@ -8450,7 +8639,7 @@ var profileContext = async (cdp) => {
 	if (!id) throw new Error("Chrome reported no page in its profile's own browser context");
 	return id;
 };
-var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null, profile = null } = {}) => {
+var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null, profile = null, basicAuth = null, authCommand = null } = {}) => {
 	const chrome = profile ? null : createChromeProcess({
 		chromePath,
 		extensions,
@@ -8581,14 +8770,14 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			};
 		},
 		get problemCounts() {
-			const problems = activeTab()?.problems ?? [];
+			const problems = problemsOf(activeTab());
 			return {
 				errors: problems.filter((problem) => problem.level === "error").length,
 				warnings: problems.filter((problem) => problem.level === "warning").length
 			};
 		},
 		consoleProblems(targetId = activeTargetId) {
-			return (tabs.get(targetId)?.problems ?? []).map((problem) => ({ ...problem }));
+			return problemsOf(tabs.get(targetId)).map((problem) => ({ ...problem }));
 		},
 		clearConsoleProblems(targetId = activeTargetId) {
 			const current = tabs.get(targetId);
@@ -8695,7 +8884,14 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 					name: MENU_BINDING,
 					executionContextName: MENU_WORLD
 				}),
-				...tabUserAgent ? [cdp.sendSession(sessionId, "Emulation.setUserAgentOverride", tabUserAgent)] : []
+				...tabUserAgent ? [cdp.sendSession(sessionId, "Emulation.setUserAgentOverride", tabUserAgent)] : [],
+				...basicAuth ? [cdp.sendSession(sessionId, "Fetch.enable", {
+					handleAuthRequests: true,
+					patterns: [{
+						urlPattern: "*",
+						resourceType: "Document"
+					}]
+				})] : []
 			]);
 			await applyViewport(cdp, sessionId, runtime.viewport);
 			if (nativeSelectEnabled) await current.compatibility.setEnabled(true).catch(() => {});
@@ -8761,6 +8957,41 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		dialogListeners.add(listener);
 		return () => dialogListeners.delete(listener);
 	};
+	const answerAuth = (current, params) => {
+		const respond = (authChallengeResponse) => cdp.sendSession(current.sessionId, "Fetch.continueWithAuth", {
+			requestId: params.requestId,
+			authChallengeResponse
+		}).catch(() => {});
+		const challenge = params.authChallenge ?? {};
+		if (challenge.source !== "Server" || !basicAuth) return void respond({ response: "CancelAuth" });
+		const origin = challenge.origin;
+		const rejected = current.authAnswered.has(params.requestId);
+		if (rejected) basicAuth.reject(origin);
+		const credentials = rejected ? null : basicAuth.lookup(origin);
+		if (credentials) {
+			if (current.authAnswered.size > 100) current.authAnswered.clear();
+			current.authAnswered.add(params.requestId);
+			current.authNotice = null;
+			respond({
+				response: "ProvideCredentials",
+				username: credentials.username,
+				password: credentials.password
+			});
+			return;
+		}
+		current.authAnswered.delete(params.requestId);
+		if (params.resourceType === "Document" && params.frameId === current.mainFrameId) current.authNotice = {
+			origin,
+			message: authNoticeText({
+				origin,
+				intakeUrl: basicAuth.challenge(origin)?.url ?? null,
+				nodePath: authCommand?.nodePath ?? "node",
+				entryPath: authCommand?.entryPath ?? "service/main.js",
+				rejected
+			})
+		};
+		respond({ response: "CancelAuth" });
+	};
 	const handleEvent = (event) => {
 		if (!event.sessionId) {
 			handleTargetEvent(event);
@@ -8768,6 +8999,14 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		}
 		const current = sessions.get(event.sessionId);
 		if (!current) return;
+		if (event.method === "Fetch.requestPaused") {
+			cdp.sendSession(current.sessionId, "Fetch.continueRequest", { requestId: event.params.requestId }).catch(() => {});
+			return;
+		}
+		if (event.method === "Fetch.authRequired") {
+			answerAuth(current, event.params);
+			return;
+		}
 		inspector.event(current.sessionId, event.method, event.params);
 		if (event.method === "Page.frameNavigated" && event.params.frame?.id) {
 			if (!event.params.frame.parentId) {
@@ -8775,6 +9014,11 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 				current.problems.length = 0;
 				contextMenu.forget(current.sessionId);
 				current.url = event.params.frame.url;
+				let origin = null;
+				try {
+					origin = new URL(current.url).origin;
+				} catch {}
+				if (current.authNotice && current.authNotice.origin !== origin) current.authNotice = null;
 				refreshNavigation(current);
 			}
 			current.compatibility.frameNavigated(event.params.frame.id);
@@ -9170,6 +9414,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 	runtime.close = async () => {
 		if (closed) return;
 		closed = true;
+		basicAuth?.close?.();
 		shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
 		let disposing = null;
 		if (profile) {
@@ -10038,7 +10283,7 @@ var handleInspector = async (runtime, operation, request, url) => {
 	if (!entryId || typeof body.includeBody !== "boolean") return null;
 	return runtime.inspectorRequest(captureId, entryId, body.includeBody);
 };
-var createService = ({ runtime, token, port = 0, profiles = null }) => {
+var createService = ({ runtime, token, port = 0, profiles = null, basicAuth = null }) => {
 	if (!runtime?.perform || !runtime?.close) throw new Error("createService requires a browser runtime");
 	if (typeof token !== "string" || token.length === 0) throw new Error("createService requires a bearer token");
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Service port must be from 0 to 65535");
@@ -10050,8 +10295,16 @@ var createService = ({ runtime, token, port = 0, profiles = null }) => {
 	let listening = false;
 	let closePromise = null;
 	const handle = async (request, response, signal) => {
-		if (!authorized(request, token)) return text(response, 401, "Unauthorized\n");
 		const url = new URL(request.url ?? "/", "http://127.0.0.1");
+		if (basicAuth && request.method === "POST" && url.pathname.startsWith("/basic-auth/") && request.headers.origin === void 0) {
+			const id = url.pathname.slice(BASIC_AUTH_PATH_PREFIX.length);
+			const origin = Number(request.headers["content-length"]) <= 8192 && /^[\w-]{43}$/.test(id) ? basicAuth.accept(id, await readObjectBody(request)) : null;
+			return origin ? json(response, 200, {
+				ok: true,
+				origin
+			}) : text(response, 404, "Not found\n");
+		}
+		if (!authorized(request, token)) return text(response, 401, "Unauthorized\n");
 		const locale = pickLocale(url.searchParams.get("locale"));
 		if (request.method === "GET" && url.pathname === "/health") return json(response, 200, { ok: true });
 		if (request.method === "POST" && url.pathname === "/browser-control") {
@@ -10469,15 +10722,29 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 		dataDir: env[OPENCHAMBER_SERVICE_DATA_DIR],
 		devServers
 	});
+	const basicAuth = createBasicAuthStore({
+		entries: config.basicAuth,
+		handover: config.basicAuthHandover
+	});
+	const authCommand = {
+		nodePath: /^node(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : "node",
+		entryPath: fileURLToPath(import.meta.url)
+	};
+	const auth = () => ({
+		basicAuth: basicAuth.enabled ? basicAuth.scope() : null,
+		authCommand
+	});
 	const service = createService({
 		runtime: runtime ?? createBrowserManager({
 			createRuntime: profiles ? (context) => createBrowserRuntime({
 				...config,
 				devServers,
+				...auth(),
 				profile: profiles.acquire(context.directory)
 			}) : () => createBrowserRuntime({
 				...config,
-				devServers
+				devServers,
+				...auth()
 			}),
 			...marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {},
 			...config.idleMinutes ? { idleMs: config.idleMinutes * 6e4 } : {},
@@ -10485,9 +10752,11 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 		}),
 		token,
 		port: readPort(env.OPENCHAMBER_SERVICE_PORT),
-		profiles
+		profiles,
+		basicAuth: config.basicAuthHandover ? basicAuth : null
 	});
-	await service.listen();
+	const address = await service.listen();
+	if (address) basicAuth.setIntakeBase(`http://${address.host}:${address.port}`);
 	return service;
 };
 var real = (value) => {
@@ -10501,7 +10770,11 @@ var samePath = (left, right) => {
 	const [a, b] = [real(left), real(right)];
 	return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 };
-if (Boolean(process.argv[1]) && samePath(process.argv[1], fileURLToPath(import.meta.url))) startService().then((service) => {
+var isMain = Boolean(process.argv[1]) && samePath(process.argv[1], fileURLToPath(import.meta.url));
+if (isMain && process.argv[2] === "basic-auth") runBasicAuthCommand(process.argv.slice(3)).then((code) => {
+	process.exitCode = code;
+});
+else if (isMain) startService().then((service) => {
 	let stopping = false;
 	const stop = () => {
 		if (stopping) return;
