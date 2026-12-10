@@ -55,7 +55,7 @@ For an internal domain with many hosts, such as a company's intranet behind a VP
 - It matches the name the page asked for, like `allowedOrigins`, so a name outside the domain that resolves to the same address stays blocked.
 - Ports are required, and `"1-65535"` allows every port. It applies to HTTP, HTTPS, and WebSocket traffic.
 - It never grants a loopback address. List loopback servers in `allowedOrigins`.
-- Anyone who can add a DNS name under the domain can point it at any private address on the listed ports. List only domains whose DNS you trust.
+- Anyone who can add a DNS name under the domain can point it at any private address on the listed ports. That includes the machine running OpenChamber itself, through its own network address or a Docker bridge such as `172.17.0.1`, which reach any of its services listening on every interface. List only domains whose DNS you trust.
 
 ## Discovering development servers
 
