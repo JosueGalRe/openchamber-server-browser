@@ -12,7 +12,7 @@ A real Chrome that runs on your OpenChamber server, shared by you and your agent
 - **Take over at any moment** by clicking or typing in the page. The agent waits until you hand control back, and from OpenChamber 2.7.1 it can ask you for a sign-in and be woken when you hand the browser back.
 - **Browse yourself** with tabs, an address bar, back, forward, reload, and phone, tablet, or desktop sizes.
 - **Debug with Chrome DevTools**: Elements, Console, Network, and the rest, for the page you are looking at.
-- **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins.
+- **Keep chats apart**: every chat gets its own browser, with its own cookies and sign-ins. Or, with project profiles on, keep a project's sign-ins for its next chats.
 - **Check on the browsers from Work Status**: what each one is doing, its errors, how much memory Chrome takes, and a button to close one. A chat's browser also closes when you archive or delete the chat.
 - **Use it from your phone** in OpenChamber's mobile app or a phone's browser. This needs OpenChamber 2.7.1 or newer.
 - **See which chats have a browser** from a mark on their row in the sidebar; clicking it opens that chat with its browser. This needs OpenChamber 2.7.1 or newer, on web and desktop.
@@ -81,7 +81,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 
 ## Good to know
 
-- **Browsers are temporary.** A chat's browser closes after five minutes unused, and its cookies and sign-ins go with it. Restarting OpenChamber does the same. `idleMinutes` in `config.json` changes the five minutes.
+- **Browsers are temporary.** A chat's browser closes after five minutes unused, and its cookies and sign-ins go with it. Restarting OpenChamber does the same. `idleMinutes` in `config.json` changes the five minutes. To keep a project's sign-ins, turn on [project profiles](docs/configuration.md#keeping-sign-ins-per-project).
 - **Up to four chats** can have a browser at once. `maxScopes` in `config.json` changes the four.
 - **The browser runs on the server.** So `localhost` means the server, not your laptop.
 - **Everyone with the panel sees the same browser.** It is not a privacy barrier between people sharing one OpenChamber.
@@ -90,7 +90,7 @@ Or add `"discoverDevServers": true` to allow any development server running on t
 ## More
 
 - [How it works](docs/how-it-works.md): agent actions, tabs, sizes, DevTools, and lifetimes in detail.
-- [Configuration](docs/configuration.md): allowing local servers and networks, discovery, and a custom Chrome.
+- [Configuration](docs/configuration.md): allowing local servers and networks, discovery, a custom Chrome, extensions, and kept sign-ins.
 - [Security](docs/security.md): what the extension isolates and what it trusts.
 - [Parity and roadmap](docs/parity.md): how this compares with the original Server Browser in [OpenChamber PR #3425](https://github.com/openchamber/openchamber/pull/3425), and what remains.
 - [Development](docs/development.md): building, testing, releasing, and what has been validated.

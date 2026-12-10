@@ -111,8 +111,9 @@ const safeNavigation = (params) => {
 
 // command and event answer { ok: true, message } to forward, { ok: false,
 // response } to answer the frontend instead, or { ok: false } to drop the
-// connection as a protocol violation.
-export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
+// connection as a protocol violation. In a Chrome that a project's chats share
+// (sharedBrowser), a trace would cover every chat's tabs, so tracing is refused.
+export const createDevToolsPolicy = ({ browserContextId, targetId, sharedBrowser = false }) => {
   const sessions = new Map();
   const targets = new Set([targetId]);
   const ioHandles = new Map();
@@ -219,7 +220,9 @@ export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
     if (domain === "Target")
       return targetCommandAllowed(message) ? { ok: true, message } : deny(message);
     if (domain === "Tracing")
-      return TRACING_METHODS.has(message.method) ? { ok: true, message } : deny(message);
+      return !sharedBrowser && TRACING_METHODS.has(message.method)
+        ? { ok: true, message }
+        : deny(message);
     if (domain === "IO") {
       if (!ioCommandAllowed(message)) return reject();
       if (message.method === "IO.close") ioHandles.delete(message.params.handle);

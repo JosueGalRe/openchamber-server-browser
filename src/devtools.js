@@ -49,7 +49,14 @@ const frontendViewport = (size) => ({
 // reaches the tab only through this relay and its policy. That context's proxy
 // lets the relay through and sends everything else the frontend loads or opens
 // through the scope's egress policy.
-export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) => {
+export const createDevTools = ({
+  cdp,
+  endpoint,
+  proxyAddress,
+  scopeContextId,
+  sharedBrowser = false,
+  onCopy,
+}) => {
   let relayStart = null;
   let relay = null;
   let contextStart = null;
@@ -76,6 +83,7 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
     const policy = createDevToolsPolicy({
       browserContextId: scopeContextId,
       targetId: current.targetId,
+      sharedBrowser,
     });
     const upstream = new WebSocket(pageSocketUrl(endpoint, current.targetId), {
       maxPayload: MAX_MESSAGE_BYTES,
@@ -268,6 +276,12 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
     async dispose() {
       stopCopies();
       await close();
+      // A Chrome that other chats share outlives this one, and so would the frontend's context.
+      const frontendContext = await contextStart?.catch(() => null);
+      if (frontendContext && cdp.isOpen)
+        await cdp
+          .send("Target.disposeBrowserContext", { browserContextId: frontendContext })
+          .catch(() => {});
       for (const client of relay?.clients ?? []) client.terminate();
       await new Promise((resolve) => (relay ? relay.close(() => resolve()) : resolve()));
     },

@@ -49,6 +49,20 @@ const addProblem = (current, problem) => {
   if (current.problems.length > 50) current.problems.shift();
 };
 
+// A kept profile's pages live in its own context, the only one Chrome writes
+// to disk. Other contexts there are DevTools frontends the service created.
+const profileContext = async (cdp) => {
+  const created = new Set((await cdp.send("Target.getBrowserContexts")).browserContextIds);
+  const { targetInfos } = await cdp.send("Target.getTargets");
+  const id = targetInfos.find(
+    (info) => info.browserContextId && !created.has(info.browserContextId),
+  )?.browserContextId;
+  if (!id) throw new Error("Chrome reported no page in its profile's own browser context");
+  return id;
+};
+
+// profile, from project-profiles.js, shares a project's Chrome on a kept
+// profile instead of starting one for this chat; the chat keeps its own tabs.
 export const createBrowserRuntime = ({
   chromePath = null,
   extensions = [],
@@ -57,13 +71,16 @@ export const createBrowserRuntime = ({
   allowedNetworks = [],
   configPath = null,
   devServers = null,
+  profile = null,
 } = {}) => {
-  const chrome = createChromeProcess({ chromePath, extensions, noSandbox });
-  const proxy = createPolicyProxy({
-    grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
-    configPath,
-    devServerGrants: devServers ? () => devServers.grants() : null,
-  });
+  const chrome = profile ? null : createChromeProcess({ chromePath, extensions, noSandbox });
+  const proxy = profile
+    ? null
+    : createPolicyProxy({
+        grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
+        configPath,
+        devServerGrants: devServers ? () => devServers.grants() : null,
+      });
   const shutdownController = new AbortController();
   const tabs = new Map();
   const sessions = new Map();
@@ -122,7 +139,7 @@ export const createBrowserRuntime = ({
     shutdownController.abort(dead);
     for (const listener of deathListeners) listener(dead);
   };
-  chrome.onExit(markDead);
+  const stopWatchingChrome = (profile ?? chrome).onExit(markDead);
 
   const activeTab = () => tabs.get(activeTargetId) ?? null;
 
@@ -137,7 +154,7 @@ export const createBrowserRuntime = ({
     controller: "none",
     agentActive: false,
     get chromePid() {
-      return chrome.process?.pid ?? null;
+      return (profile ? profile.chromePid : chrome.process?.pid) ?? null;
     },
     get url() {
       return activeTab()?.url ?? "about:blank";
@@ -333,7 +350,13 @@ export const createBrowserRuntime = ({
   const handleTargetEvent = (event) => {
     const info = event.params.targetInfo;
     if (event.method === "Target.targetCreated") devtools?.targetCreated(info);
-    if (event.method === "Target.targetCreated" && isScopePage(info, contextId)) {
+    // In a project's shared Chrome, this chat's pages are the ones it opened,
+    // which openTab attaches, and the ones its tabs open.
+    if (
+      event.method === "Target.targetCreated" &&
+      isScopePage(info, contextId) &&
+      (!profile || tabs.has(info.openerId) || attaching.has(info.openerId))
+    ) {
       // Pages the site opens (popups, target=_blank) come to the front like in a
       // browser; a tab the agent opened in the background stays behind.
       void attachTab(info.targetId, info.openerId ?? null)
@@ -473,16 +496,22 @@ export const createBrowserRuntime = ({
     let nextCdp = null;
     let nextContextId = null;
     try {
-      const [proxyAddress, processInfo] = await Promise.all([proxy.listen(), chrome.ensure()]);
+      const [proxyAddress, processInfo] = await (profile
+        ? profile.ensure(shutdownController.signal)
+        : Promise.all([proxy.listen(), chrome.ensure()]));
       if (closed) throw new Error("Browser runtime is closed");
       nextCdp = await connectCdp(processInfo.endpoint);
-      const context = await nextCdp.send("Target.createBrowserContext", {
-        proxyServer: proxyAddress,
-        proxyBypassList: "<-loopback>",
-      });
-      if (typeof context.browserContextId !== "string")
-        throw new Error("Chrome returned no browser context id");
-      nextContextId = context.browserContextId;
+      if (profile) {
+        nextContextId = await profileContext(nextCdp);
+      } else {
+        const context = await nextCdp.send("Target.createBrowserContext", {
+          proxyServer: proxyAddress,
+          proxyBypassList: "<-loopback>",
+        });
+        if (typeof context.browserContextId !== "string")
+          throw new Error("Chrome returned no browser context id");
+        nextContextId = context.browserContextId;
+      }
       if (closed) throw new Error("Browser runtime is closed");
       cdp = nextCdp;
       contextId = nextContextId;
@@ -492,6 +521,7 @@ export const createBrowserRuntime = ({
         endpoint: processInfo.endpoint,
         proxyAddress,
         scopeContextId: contextId,
+        sharedBrowser: profile !== null,
         onCopy: (text) => offerCopy(text, { devtools: true }),
       });
       cdp.onClose(markDead);
@@ -499,7 +529,7 @@ export const createBrowserRuntime = ({
       await cdp.send("Target.setDiscoverTargets", { discover: true });
       await applyScale();
     } catch (error) {
-      if (nextContextId && nextCdp?.isOpen) {
+      if (!profile && nextContextId && nextCdp?.isOpen) {
         await nextCdp
           .send("Target.disposeBrowserContext", { browserContextId: nextContextId })
           .catch(() => {});
@@ -537,7 +567,8 @@ export const createBrowserRuntime = ({
       .then((target) => {
         if (typeof target.targetId !== "string")
           throw new Error("Chrome returned no page target id");
-        if (background) backgroundTargets.add(target.targetId);
+        // The target-created handler skips this chat's own tabs in a shared Chrome.
+        if (background && !profile) backgroundTargets.add(target.targetId);
         return target;
       });
     targetCreation = creation.catch(() => {});
@@ -913,19 +944,47 @@ export const createBrowserRuntime = ({
     if (closed) return;
     closed = true;
     shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
-    // This Chrome serves this runtime alone, so nothing in it needs undoing.
-    // Stopping it first keeps it from outliving a service the host is about to
-    // kill, and fails the CDP calls that the work below may still wait on.
-    await chrome.close();
+    let disposing = null;
+    if (profile) {
+      // The project's other chats keep this Chrome, so only this chat's
+      // DevTools and tabs close, within five seconds should Chrome hang; a
+      // page that will not close stays until Chrome does. A stopping service
+      // has stopped Chrome already (see project-profiles.js).
+      disposing = devtools?.dispose();
+      let timer;
+      await Promise.race([
+        Promise.allSettled([
+          disposing,
+          ...(cdp?.isOpen
+            ? [...tabs.keys()].map((targetId) => cdp.send("Target.closeTarget", { targetId }))
+            : []),
+        ]),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, 5_000);
+        }),
+      ]);
+      clearTimeout(timer);
+    } else {
+      // This Chrome serves this runtime alone, so nothing in it needs undoing.
+      // Stopping it first keeps it from outliving a service the host is about to
+      // kill, and fails the CDP calls that the work below may still wait on.
+      await chrome.close();
+    }
     cdp?.close();
-    await devtools?.dispose();
+    // Closing the connection fails the DevTools commands still waiting.
+    await (profile ? disposing : devtools?.dispose());
     await surface.close();
     inspector.close();
     await pagePromise?.catch(() => {});
     await actionQueue.catch(() => {});
     eventCleanup?.();
     for (const current of tabs.values()) clearTimeout(current.navigationTimer);
-    await proxy.close();
+    if (profile) {
+      stopWatchingChrome();
+      await profile.release();
+    } else {
+      await proxy.close();
+    }
     contextId = null;
     tabs.clear();
     sessions.clear();

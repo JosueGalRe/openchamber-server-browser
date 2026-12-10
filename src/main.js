@@ -1,12 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPENCHAMBER_HOST_CALLBACK_URL_ENV, createServiceHost } from "@openchamber/sdk";
+import {
+  OPENCHAMBER_HOST_CALLBACK_URL_ENV,
+  OPENCHAMBER_SERVICE_DATA_DIR,
+  createServiceHost,
+} from "@openchamber/sdk";
 import { createBrowserManager } from "./browser-manager.js";
 import { createBrowserRuntime } from "./browser-runtime.js";
 import { removeAbandonedProfiles } from "./chrome-process.js";
 import { loadConfig } from "./config.js";
 import { createDevServerScanner } from "./dev-servers.js";
+import { setUpProjectProfiles } from "./project-profiles.js";
 import { createService } from "./service.js";
 import { createSessionMarks } from "./session-marks.js";
 
@@ -33,10 +38,22 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
   const marks = env[OPENCHAMBER_HOST_CALLBACK_URL_ENV]
     ? createSessionMarks({ host: createServiceHost({ env }) })
     : null;
+  const profiles = await setUpProjectProfiles({
+    config,
+    dataDir: env[OPENCHAMBER_SERVICE_DATA_DIR],
+    devServers,
+  });
   const browserRuntime =
     runtime ??
     createBrowserManager({
-      createRuntime: () => createBrowserRuntime({ ...config, devServers }),
+      createRuntime: profiles
+        ? (context) =>
+            createBrowserRuntime({
+              ...config,
+              devServers,
+              profile: profiles.acquire(context.directory),
+            })
+        : () => createBrowserRuntime({ ...config, devServers }),
       ...(marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {}),
       ...(config.idleMinutes ? { idleMs: config.idleMinutes * 60_000 } : {}),
       ...(config.maxScopes ? { maxScopes: config.maxScopes } : {}),
@@ -45,6 +62,7 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
     runtime: browserRuntime,
     token,
     port: readPort(env.OPENCHAMBER_SERVICE_PORT),
+    profiles,
   });
   await service.listen();
   return service;

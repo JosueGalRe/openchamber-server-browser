@@ -255,6 +255,57 @@ test("loads usable extension folders and allows them in the pages' incognito con
   );
 });
 
+test("leaves out, for a kept profile, extensions that could change Chrome's proxy", (context) => {
+  // An extension's proxy setting outranks --proxy-server, and Chromium accepts manifests the service cannot check.
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-extensions-")),
+  );
+  context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const folder = (name, manifest) => {
+    const directory = path.join(root, name);
+    fs.mkdirSync(directory);
+    fs.writeFileSync(path.join(directory, "manifest.json"), manifest);
+    return directory;
+  };
+  const plain = folder(
+    "plain",
+    '{"manifest_version":3,"name":"Plain","version":"1","permissions":["storage"]}',
+  );
+  const proxy = folder(
+    "proxy",
+    '{"manifest_version":3,"name":"Proxy","version":"1","permissions":["proxy"]}',
+  );
+  const optional = folder(
+    "optional",
+    '{"manifest_version":3,"name":"Optional","version":"1","optional_permissions":["proxy"]}',
+  );
+  const commented = folder(
+    "commented",
+    '{ // a comment\n"manifest_version":3,"name":"Commented","version":"1"}',
+  );
+  const logged = [];
+
+  const kept = extensionSetup(
+    [plain, proxy, optional, commented],
+    (message) => logged.push(message),
+    { keptProfile: true },
+  );
+  assert.deepEqual(kept.args, [
+    `--disable-extensions-except=${plain}`,
+    `--load-extension=${plain}`,
+  ]);
+  assert.deepEqual(logged, [
+    `Skipping extension ${proxy} from config.extensions: it asks for the "proxy" permission, which would take pages around the egress policy while projectProfiles is on.`,
+    `Skipping extension ${optional} from config.extensions: it asks for the "proxy" permission, which would take pages around the egress policy while projectProfiles is on.`,
+    `Skipping extension ${commented} from config.extensions: the service cannot read its manifest.json to check that it leaves Chrome's proxy alone, which projectProfiles needs.`,
+  ]);
+  // A chat's own Chrome loads them all, as before.
+  assert.equal(
+    extensionSetup([plain, proxy, optional, commented], () => {}).args[1].split(",").length,
+    4,
+  );
+});
+
 test("names an extension with a manifest key as Chromium does, with or without PEM armor", (context) => {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-extensions-")),

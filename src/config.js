@@ -113,6 +113,9 @@ export const parseConfig = (value) => {
   if (value.noSandbox !== undefined && typeof value.noSandbox !== "boolean") {
     throw new Error("config.noSandbox must be true or false");
   }
+  if (value.projectProfiles !== undefined && typeof value.projectProfiles !== "boolean") {
+    throw new Error("config.projectProfiles must be true or false");
+  }
   // A bad entry is logged and skipped at each launch, so one mistake does not stop the service.
   if (value.extensions !== undefined && !Array.isArray(value.extensions)) {
     throw new Error("config.extensions must be an array of extension folder paths");
@@ -126,6 +129,8 @@ export const parseConfig = (value) => {
     allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
     discoverDevServers: value.discoverDevServers === true,
     noSandbox: value.noSandbox === true,
+    // Present only when on, so the default configuration is exactly the one before the option.
+    ...(value.projectProfiles === true ? { projectProfiles: true } : {}),
     extensions: Object.freeze(
       (value.extensions ?? []).map((entry) => (typeof entry === "string" ? entry.trim() : entry)),
     ),

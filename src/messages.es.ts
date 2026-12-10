@@ -187,6 +187,11 @@ export const es: Record<keyof typeof en, string> = {
   "section.noneInProject":
     "Ningún navegador en este proyecto. El agente abre uno con openchamber_web.",
   "section.noneYet": "Todavía no hay navegador. El agente abre uno con openchamber_web.",
+  "section.keptProfile": "Sesiones guardadas",
+  "section.keptProfileTooltip":
+    "Cookies, sesiones iniciadas y datos de sitios que guardan los navegadores de {project}",
+  "section.forget": "Olvidar",
+  "section.forgetConfirm": "¿Olvidarlas?",
 
   "menu.copy": "Copiar",
   "menu.paste": "Pegar",
@@ -203,6 +208,7 @@ export const es: Record<keyof typeof en, string> = {
   "error.scopeLimit":
     "El límite de navegadores ({max}) está ocupado por chats activos en el último minuto; inténtalo de nuevo en un momento",
   "error.alreadyClosed": "Este navegador ya está cerrado",
+  "error.forgetFailed": "No se pudieron borrar las sesiones guardadas del proyecto: {reason}",
   "error.tapToType": "Toca la página para tomar el control y luego escribe",
   "error.tabGone": "Esa pestaña ya no está abierta",
   "error.absoluteUrl": "Abre una URL http(s) absoluta",

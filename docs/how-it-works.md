@@ -35,7 +35,7 @@ The provider implements `browser.open`, `snapshot`, `click`, `type`, `select`, `
 
 ## Scopes and lifetime
 
-Each authoritative `{ directory, sessionId }` pair gets its own Chrome process and temporary profile, with its own cookies, storage, form state, and history. Calls missing either field fail closed instead of reusing another chat's browser.
+Each authoritative `{ directory, sessionId }` pair gets its own Chrome process and temporary profile, with its own cookies, storage, form state, and history, unless [project profiles](#project-profiles) are on. Calls missing either field fail closed instead of reusing another chat's browser.
 
 - **At most four scopes,** or `maxScopes` from [Configuration](configuration.md). At the limit, the scope unused for longest makes room once it has been idle for a minute. If every scope was active in the last minute, the new chat's action fails with an explanation.
 - **Idle expiry.** A scope closes after five minutes without agent actions, dock commands, input, or a viewer showing it, or after `idleMinutes` from [Configuration](configuration.md). That removes its profile and sign-ins.
@@ -43,9 +43,21 @@ Each authoritative `{ directory, sessionId }` pair gets its own Chrome process a
 - **Crashes.** If Chrome exits unexpectedly, the dock says so and the chat's next action starts a new browser.
 - **Stopping.** Stopping or restarting the service stops every Chrome first and then removes its profiles, within the five seconds OpenChamber waits before killing the service. OpenChamber stops an unattended browser provider after ten minutes without actions; an open panel keeps it running.
 - **Windows.** There OpenChamber's stop ends the service at once, before it can remove the profiles. Chrome exits with it, and the next start of the service removes the profiles left behind: each one older than a minute that no running Chrome holds. A younger one stays, since another service instance may have just created it.
-- **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart.
+- **Nothing persists.** There is no session restore or persistent profile. State survives a live handoff, not idle expiry or a restart. [Project profiles](#project-profiles), off by default, change that.
 
 The first scope becomes visible automatically, and when the visible scope closes, expires, or crashes, the one used most recently takes its place. After that, the dock follows the chat you open in OpenChamber when that chat has a browser, and its session picker, shown once there are two or more, picks any live scope. Agent work in another chat continues in that chat's browser without moving the viewer.
+
+### Project profiles
+
+With `projectProfiles` on ([Configuration](configuration.md#keeping-sign-ins-per-project)), a project's chats share one Chrome on a profile kept on disk, so a sign-in made in one chat is there in the project's next chats and after a restart. [Security](security.md#project-profiles) lists what that shares.
+
+- **Tabs stay per chat.** A chat's browser holds the tabs it opened and the pages those tabs open. Cookies, site storage, and sign-ins belong to the project. A page opened by no tab, as an extension or a site's service worker can open one, belongs to no chat and stays until Chrome stops, and so does a tab a chat could not close because its connection to Chrome had dropped.
+- **Worktrees.** A Git worktree's chats share its main checkout's profile.
+- **Lifetime.** Idle expiry, Close, archiving, or deleting a chat closes that chat's tabs. Chrome stops with the project's last chat, after writing its profile, and the next chat starts it again on the same profile. The limit of four still counts chats.
+- **Session cookies** come back when Chrome starts again, as in a browser that restores its last session. Its tabs do not.
+- **Crashes** end the browser of every chat in the project.
+- **Stopping** the service lets each project's Chrome exit normally, so it writes its cookies first. On Windows, where OpenChamber's stop ends the service and Chrome at once, cookies from the last 30 seconds or so can be lost.
+- **DevTools** cannot record a performance trace, since a trace would cover the other chats' tabs.
 
 ## The panel
 
@@ -124,9 +136,10 @@ A chat's **Work Status** panel has a Server Browser section. OpenChamber draws i
   - the visible tab's title;
   - a dot: amber while the agent works, the accent color while you hold control, green when idle;
   - the page's error or warning count;
-  - its memory, when there is more than one browser;
+  - its memory, when there is more than one browser and it has a Chrome of its own;
   - a tooltip with the address, tab count, and chat.
-- **Close**: stops that browser after a second, confirming click, even in the middle of an agent action, which then fails. Its tabs, cookies, and sign-ins go with it.
+- **Close**: stops that browser after a second, confirming click, even in the middle of an agent action, which then fails. Its tabs, cookies, and sign-ins go with it. With project profiles on, it closes the chat's tabs, and the cookies and sign-ins stay with the project.
+- **Kept sign-ins**: with project profiles on, a line for the project's kept profile. Its **Forget** closes the project's browsers and deletes the profile after a second, confirming click.
 
 How it behaves:
 

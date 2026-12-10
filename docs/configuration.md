@@ -121,7 +121,7 @@ To run unpacked Chrome extensions in every browser the service starts, list thei
 
 - **Chromium only.** Google Chrome 137 and newer, and Microsoft Edge, ignore the flags that load unpacked extensions. Set `chromePath` to a Chromium or Chrome for Testing build, such as the one Playwright installs. When `chrome --version` names Google Chrome 137 or newer, the service logs once that the extensions are ignored. Windows is not checked.
 - **Folders.** Each entry is the absolute path of the folder that holds an extension's `manifest.json`. An entry that is not an absolute path, does not exist, has no `manifest.json`, or contains a comma is logged and left out, and the browser starts with the others.
-- **Every page.** Chrome treats the browser contexts that hold a chat's pages as incognito, so the service allows each extension there, except as listed under the limits below. Each browser gets a new profile, so an extension's settings and data last only as long as that browser.
+- **Every page.** Chrome treats the browser contexts that hold a chat's pages as incognito, so the service allows each extension there, except as listed under the limits below. Each browser gets a new profile, so an extension's settings and data last only as long as that browser. With [project profiles](#keeping-sign-ins-per-project) on, pages run in the project's kept profile, and so does the extension.
 
 Limits:
 
@@ -135,6 +135,28 @@ For example, to block ads and trackers with uBlock Origin Lite, download `uBOLit
 An extension weakens the isolation described in [Security](security.md):
 
 - It can read and change every page the agent or a viewer opens, including signed-in sessions.
-- Its background worker in Chrome's default context does not go through the egress policy, so it can reach private and loopback addresses that pages cannot.
+- Its background worker in Chrome's default context does not go through the egress policy, so it can reach private and loopback addresses that pages cannot. With project profiles on, it does go through it.
 
 Load only extensions you trust as much as the service itself.
+
+## Keeping sign-ins per project
+
+By default every chat gets a temporary profile, deleted when its browser closes. A site that turns away visitors who are not signed in, as Reddit does for some cloud servers, then needs a new sign-in in every chat. To keep sign-ins, turn on project profiles:
+
+```json
+{
+  "projectProfiles": true
+}
+```
+
+With it on:
+
+- **One Chrome per project.** A project's chats share one Chrome and its profile: cookies, sign-ins, site storage, cache, and history. Each chat keeps its own tabs. A Git worktree shares its main checkout's profile; another project, a submodule included, has its own.
+- **Kept until forgotten.** The profile outlives chats, idle expiry, and restarts. Session cookies come back too, as in a browser that restores its last session; its tabs do not.
+- **Where.** Under `profiles` in the folder OpenChamber gives the extension for its data, which only the user the service runs as can open.
+- **Forgetting.** The project's Work Status has a **Kept sign-ins** line whose **Forget** closes the project's browsers and deletes its profile, after a confirming second click. Turning the option off deletes every kept profile when the extension next starts, and removing the extension deletes the folder.
+- **Writing to disk.** Chrome writes new cookies every 30 seconds or so and when it closes, so a sign-in made just before Chrome crashes or the service is killed can be lost.
+- **Outside OpenChamber**, without that data folder, the service logs that the option needs it and every chat gets a temporary profile.
+- **Extensions** that ask for the `proxy` permission, or whose `manifest.json` the service cannot read, are logged and left out, because an extension's proxy setting would take pages around the egress policy.
+
+A kept sign-in is shared with everyone and everything listed under [Security](security.md#project-profiles), so use accounts you can afford to lose. [How it works](how-it-works.md#project-profiles) describes how the browsers behave with the option on.

@@ -8,7 +8,7 @@ The service uses OpenChamber's authenticated loopback protocol.
 
 - **It runs as the host user.** The host's service approval and declared executable names describe intent; they are not an operating-system sandbox.
 - **Egress policy.** Every scope's browser traffic goes through the service's egress policy (see [Configuration](configuration.md)).
-- **Extensions.** A loaded extension's own background worker is the exception: its traffic is not filtered, so loaded extensions are trusted code (see `extensions` in [Configuration](configuration.md#extensions)).
+- **Extensions.** A loaded extension's own background worker is the exception: its traffic is not filtered, so loaded extensions are trusted code (see `extensions` in [Configuration](configuration.md#extensions)). With [project profiles](#project-profiles) on, it is filtered too.
 - **Local-origin grants** belong to the installation, not to a project or chat. They apply until configuration changes and the service restarts.
 
 ## Chrome's sandbox
@@ -17,9 +17,23 @@ The service uses OpenChamber's authenticated loopback protocol.
 
 ## Scopes and viewers
 
-Each project/chat pair gets its own Chrome process and temporary profile. Agent calls without both fields fail closed instead of reusing another chat's browser.
+Each project/chat pair gets its own Chrome process and temporary profile, unless [project profiles](#project-profiles) are on. Agent calls without both fields fail closed instead of reusing another chat's browser.
 
 The visible scope is one selection shared by every viewer. It is a convenience view, not an authorization boundary between mutually untrusted viewers. Only the viewer holding control can use the dock, and input or a dock command made on a picture of an earlier view is refused. Typing from the dock's keyboard button is narrower still: it needs that viewer to hold control, since the text lands wherever the page's focus is. Work Status's **Close** is different: anyone who can see the section can stop a project's browser after a confirming second click, even while another viewer holds control.
+
+## Project profiles
+
+`projectProfiles` is off by default. Turned on in `config.json` ([Configuration](configuration.md#keeping-sign-ins-per-project)), it gives up the separation between a project's chats in exchange for sign-ins that last:
+
+- **Shared by the project.** One Chrome and one kept profile serve every chat of a project and of its worktrees. Every chat, the agent in each, and every viewer of the panel use the project's sign-ins: pages open signed in, and DevTools show the profile's cookies. Each chat still reaches only its own tabs through the agent's actions and the dock. The dock's **Open for this chat** names its project without OpenChamber attesting it, so any viewer can open a browser on any project's kept profile. A loaded extension that can see tabs sees every chat's tabs in the project.
+- **Who can read it on disk.** The profile lives in the folder OpenChamber gives the extension for its data, in a folder only the service's user can open (mode 0700). Anything running as that user can read it, including agents' shell tools and other extensions' services, and so can backups of that folder. Chrome's encryption of the cookies there adds nothing to those file permissions:
+  - On Linux the service already passes `--password-store=basic`.
+  - On macOS it passes `--use-mock-keychain`, so Chrome never takes its key from the login Keychain. A locked Keychain would withhold that key, and a Chrome or Chromium build signed differently from the one that stored it would make macOS ask the user, who may not be at the server. While Chrome runs, the same user can read its cookies through its loopback debugging port anyway.
+  - On Windows, Chrome's own encryption for the user applies. It is untested.
+- **The egress policy.** The profile's own browser context cannot take a proxy of its own, so the policy proxy is set for the whole Chrome on its command line: pages, extensions' background workers, and Chrome's own requests go through it. An extension's proxy setting would outrank that, so an extension that asks for the `proxy` permission, or whose manifest the service cannot read, is not loaded. A Chrome policy installed on the machine that sets a proxy (`ProxySettings`) would outrank it too, and an extension's native messaging host is a program of its own, outside it.
+- **DevTools.** Cookie commands stay bound to the scope's context, which is now the project's profile. Recording a performance trace is refused, since a trace covers every tab in the project's Chrome.
+- **One Chrome for the project.** A crash of the project's Chrome ends the browser of every chat in the project. Work Status's **Close** closes one chat's tabs; Chrome stops with the project's last chat.
+- **Forgetting.** Anyone who can see a project's Work Status can **Forget** its kept profile after a confirming second click, which also closes that project's browsers. Turning the option off deletes every kept profile at the next start.
 
 ## Chrome DevTools
 
@@ -39,6 +53,7 @@ DevTools never get raw access to Chrome. The frontend runs in a browser context 
   - downloads, file uploads and drops from the server's disk, and device-metrics overrides.
 - **Drops the connection:** on navigation to anything but http(s) or `about:blank`.
 - **Binds:** cookie commands to the scope's context.
+- **Refuses, with project profiles on:** tracing, which would cover the other chats' tabs.
 
 **The frontend itself:**
 

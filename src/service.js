@@ -224,7 +224,9 @@ const handleInspector = async (runtime, operation, request, url) => {
   return runtime.inspectorRequest(captureId, entryId, body.includeBody);
 };
 
-export const createService = ({ runtime, token, port = 0 }) => {
+// profiles, with projectProfiles on, gives Work Status each project's kept
+// profile, and stops each project's Chrome when the service stops.
+export const createService = ({ runtime, token, port = 0, profiles = null }) => {
   if (!runtime?.perform || !runtime?.close)
     throw new Error("createService requires a browser runtime");
   if (typeof token !== "string" || token.length === 0)
@@ -232,7 +234,7 @@ export const createService = ({ runtime, token, port = 0 }) => {
   if (!Number.isInteger(port) || port < 0 || port > 65_535)
     throw new Error("Service port must be from 0 to 65535");
   const activeRequests = new Set();
-  const status = createStatusSection({ runtime });
+  const status = createStatusSection({ runtime, profiles });
   let listening = false;
   let closePromise = null;
 
@@ -673,6 +675,9 @@ export const createService = ({ runtime, token, port = 0 }) => {
         for (const controller of activeRequests) {
           controller.abort(new DOMException("Service stopped", "AbortError"));
         }
+        // Each project's Chrome stops first, as each chat's own Chrome does, so
+        // it writes its cookies before the host's five-second kill.
+        await profiles?.close();
         await runtime.close();
         if (listening) {
           const closed = new Promise((resolve) => server.close(resolve));

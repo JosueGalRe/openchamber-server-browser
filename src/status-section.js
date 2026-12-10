@@ -147,16 +147,21 @@ export const createMemoryReader =
   };
 
 // The host sends the project directory but not the chat, so the rows are the
-// project's browsers. Memory is per browser only when there is more than one.
+// project's browsers. Memory is per browser only when there is more than one,
+// and only for a browser with a Chrome of its own: with projectProfiles on, a
+// project's chats share one. kept is the project's kept profile, if any.
 export const statusView = (
   state,
-  { directory = null, memory = null, history = [], locale = "en" } = {},
+  { directory = null, memory = null, history = [], locale = "en", kept = null } = {},
 ) => {
   const rows = [];
   const scopes = state.scopes;
   const bytesOf = (scope) => memory?.get(scope.chromePid);
   if (memory) {
-    const total = scopes.reduce((sum, scope) => sum + (bytesOf(scope) ?? 0), 0);
+    const total = [...new Set(scopes.map((scope) => scope.chromePid))].reduce(
+      (sum, pid) => sum + (memory.get(pid) ?? 0),
+      0,
+    );
     rows.push({
       kind: "line",
       id: "chrome",
@@ -181,7 +186,10 @@ export const statusView = (
     );
     const { errors = 0, warnings = 0 } = scope.problems ?? {};
     const tabs = scope.tabs?.length ?? 0;
-    const bytes = scopes.length > 1 ? bytesOf(scope) : undefined;
+    const ownChrome = scopes.every(
+      (other) => other === scope || other.chromePid !== scope.chromePid,
+    );
+    const bytes = scopes.length > 1 && ownChrome ? bytesOf(scope) : undefined;
     rows.push({
       kind: "line",
       id: `browser-${key}`,
@@ -226,6 +234,23 @@ export const statusView = (
       text: t(directory ? "section.noneInProject" : "section.noneYet", {}, locale),
     });
   }
+  if (kept) {
+    rows.push({
+      kind: "line",
+      id: "kept-profile",
+      label: t("section.keptProfile", {}, locale),
+      tooltip: clip(t("section.keptProfileTooltip", { project: kept.project }, locale), TEXT_MAX),
+      actions: [
+        {
+          kind: "button",
+          id: `forget-${kept.id}`,
+          label: t("section.forget", {}, locale),
+          variant: "outline",
+          confirm: t("section.forgetConfirm", {}, locale),
+        },
+      ],
+    });
+  }
   return { rows };
 };
 
@@ -233,6 +258,7 @@ export const createStatusSection = ({
   runtime,
   readMemory = createMemoryReader(),
   now = Date.now,
+  profiles = null,
 }) => {
   let memory = null;
   let history = [];
@@ -269,15 +295,36 @@ export const createStatusSection = ({
 
   return {
     async view(directory, locale) {
-      await sample(
-        runtime
-          .state()
-          .scopes.map((scope) => scope.chromePid)
-          .filter(Number.isInteger),
-      );
-      return statusView(runtime.state(), { directory, memory, history, locale });
+      await sample([
+        ...new Set(
+          runtime
+            .state()
+            .scopes.map((scope) => scope.chromePid)
+            .filter(Number.isInteger),
+        ),
+      ]);
+      const kept = directory && profiles ? profiles.kept(directory) : null;
+      return statusView(runtime.state(), { directory, memory, history, locale, kept });
     },
     async act(id) {
+      // Forget closes the project's browsers, whose Chrome then stops, and deletes its profile.
+      const forget = profiles ? /^forget-([0-9a-f]{32})$/.exec(id) : null;
+      if (forget) {
+        const [, profileId] = forget;
+        await profiles
+          .forget(profileId, () =>
+            Promise.all(
+              runtime
+                .state()
+                .scopes.filter((scope) => profiles.idOf(scope.directory) === profileId)
+                .map((scope) => runtime.closeScope(scope.id).catch(() => {})),
+            ),
+          )
+          .catch((error) => {
+            throw new PhraseError("error.forgetFailed", { reason: error.message });
+          });
+        return;
+      }
       const scope = runtime
         .state()
         .scopes.find((candidate) => id === `close-${scopeKey(candidate.id)}`);

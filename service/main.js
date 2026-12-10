@@ -398,6 +398,7 @@ var readBrowserProviderRequest = (body) => {
 		context: readContext(context)
 	};
 };
+var OPENCHAMBER_SERVICE_DATA_DIR = "OPENCHAMBER_SERVICE_DATA_DIR";
 var SURFACE_SEQ_HEADER = "x-surface-seq";
 var SURFACE_WIDTH_HEADER = "x-surface-width";
 var SURFACE_HEIGHT_HEADER = "x-surface-height";
@@ -905,6 +906,10 @@ var t = createTranslate({
 		"section.closeConfirm": "Close it?",
 		"section.noneInProject": "No browser in this project. The agent opens one with openchamber_web.",
 		"section.noneYet": "No browser yet. The agent opens one with openchamber_web.",
+		"section.keptProfile": "Kept sign-ins",
+		"section.keptProfileTooltip": "Cookies, sign-ins, and site data that the browsers of {project} keep",
+		"section.forget": "Forget",
+		"section.forgetConfirm": "Forget them?",
 		"menu.copy": "Copy",
 		"menu.paste": "Paste",
 		"notice.chromeStopped": "Chrome stopped unexpectedly. The next browser action in this chat starts a new browser.",
@@ -915,6 +920,7 @@ var t = createTranslate({
 		"error.scopeGone": "The selected browser scope no longer exists",
 		"error.scopeLimit": "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
 		"error.alreadyClosed": "This browser is already closed",
+		"error.forgetFailed": "Could not delete the project's kept sign-ins: {reason}",
 		"error.tapToType": "Tap the page to take control, then type",
 		"error.tabGone": "That tab is no longer open",
 		"error.absoluteUrl": "Open an absolute http(s) URL",
@@ -1090,6 +1096,10 @@ var t = createTranslate({
 		"section.closeConfirm": "¿Cerrarlo?",
 		"section.noneInProject": "Ningún navegador en este proyecto. El agente abre uno con openchamber_web.",
 		"section.noneYet": "Todavía no hay navegador. El agente abre uno con openchamber_web.",
+		"section.keptProfile": "Sesiones guardadas",
+		"section.keptProfileTooltip": "Cookies, sesiones iniciadas y datos de sitios que guardan los navegadores de {project}",
+		"section.forget": "Olvidar",
+		"section.forgetConfirm": "¿Olvidarlas?",
 		"menu.copy": "Copiar",
 		"menu.paste": "Pegar",
 		"notice.chromeStopped": "Chrome se detuvo inesperadamente. La próxima acción del navegador en este chat abre uno nuevo.",
@@ -1100,6 +1110,7 @@ var t = createTranslate({
 		"error.scopeGone": "El navegador elegido ya no existe",
 		"error.scopeLimit": "El límite de navegadores ({max}) está ocupado por chats activos en el último minuto; inténtalo de nuevo en un momento",
 		"error.alreadyClosed": "Este navegador ya está cerrado",
+		"error.forgetFailed": "No se pudieron borrar las sesiones guardadas del proyecto: {reason}",
 		"error.tapToType": "Toca la página para tomar el control y luego escribe",
 		"error.tabGone": "Esa pestaña ya no está abierta",
 		"error.absoluteUrl": "Abre una URL http(s) absoluta",
@@ -6527,14 +6538,21 @@ var readExtension = (entry) => {
 		folder,
 		id: null
 	};
+	const proxy = [manifest.permissions, manifest.optional_permissions].some((list) => Array.isArray(list) && list.includes("proxy"));
 	return {
 		folder,
-		id: extensionId(folder, manifest)
+		id: extensionId(folder, manifest),
+		proxy
 	};
 };
-var extensionSetup = (entries, log = console.error) => {
+var keptProfileProblem = ({ id, proxy }) => {
+	if (!id) return "the service cannot read its manifest.json to check that it leaves Chrome's proxy alone, which projectProfiles needs";
+	if (proxy) return "it asks for the \"proxy\" permission, which would take pages around the egress policy while projectProfiles is on";
+};
+var extensionSetup = (entries, log = console.error, { keptProfile = false } = {}) => {
 	const extensions = entries.flatMap((entry) => {
-		const { problem, ...extension } = readExtension(entry);
+		const read = readExtension(entry);
+		const { problem = keptProfile ? keptProfileProblem(read) : void 0, ...extension } = read;
 		const name = typeof entry === "string" && entry ? entry : JSON.stringify(entry);
 		if (problem) {
 			log(`Skipping extension ${name} from config.extensions: ${problem}.`);
@@ -6600,7 +6618,56 @@ var waitForExit = (processToWait) => {
 	if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null) return Promise.resolve();
 	return new Promise((resolve) => processToWait.once("exit", resolve));
 };
-var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3 } = {}) => {
+var closeStrayChrome = async (directory) => {
+	const lock = path.join(directory, "SingletonLock");
+	const pid = Number(/-(\d+)$/.exec(await fs.promises.readlink(lock).catch(() => ""))?.[1]);
+	const alive = pid > 0 ? async () => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	} : () => fs.promises.lstat(lock).then(() => true, () => false);
+	const endpoint = !(pid > 0) || await alive() ? parseEndpoint(await fs.promises.readFile(path.join(directory, "DevToolsActivePort"), "utf8").catch(() => "")) : null;
+	const cdp = endpoint ? await connectCdp(endpoint, {
+		handshakeTimeoutMs: 500,
+		commandTimeoutMs: 500
+	}).catch(() => null) : null;
+	if (cdp) {
+		await cdp.send("Browser.close").catch(() => {});
+		cdp.close();
+		const deadline = Date.now() + 2e3;
+		while (Date.now() < deadline && await alive()) await wait(50);
+	}
+	await fs.promises.rm(path.join(directory, "DevToolsActivePort"), { force: true });
+};
+var prepareKeptProfile = async (directory) => {
+	await fs.promises.mkdir(directory, {
+		recursive: true,
+		mode: 448
+	});
+	const stat = await fs.promises.lstat(directory);
+	if (!stat.isDirectory() || process.getuid && stat.uid !== process.getuid()) throw new Error(`Cannot keep a Chrome profile in ${directory}: it is not a folder this user owns`);
+	await fs.promises.chmod(directory, 448);
+	await closeStrayChrome(directory);
+	for (const name of ["Sessions", "Sessions_Encrypted"]) await fs.promises.rm(path.join(directory, "Default", name), {
+		recursive: true,
+		force: true,
+		maxRetries: 3
+	});
+};
+var closeGracefully = async (endpoint, exited) => {
+	const cdp = await connectCdp(endpoint, {
+		handshakeTimeoutMs: 500,
+		commandTimeoutMs: 500
+	}).catch(() => null);
+	if (!cdp) return;
+	await cdp.send("Browser.close").catch(() => {});
+	await Promise.race([exited, wait(1500)]);
+	cdp.close();
+};
+var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3, keptProfile = null, proxyServer = null } = {}) => {
 	let launchPromise = null;
 	let child = null;
 	let profileDir = null;
@@ -6611,7 +6678,7 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 		if (!profileDir) return;
 		const directory = profileDir;
 		profileDir = null;
-		await fs.promises.rm(directory, {
+		if (!keptProfile) await fs.promises.rm(directory, {
 			recursive: true,
 			force: true
 		});
@@ -6627,13 +6694,20 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 	};
 	const launch = async () => {
 		const binary = resolveChromePath(chromePath);
-		profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), PROFILE_PREFIX));
-		await fs.promises.chmod(profileDir, 448);
+		if (keptProfile) {
+			profileDir = keptProfile;
+			await prepareKeptProfile(profileDir);
+		} else {
+			profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), PROFILE_PREFIX));
+			await fs.promises.chmod(profileDir, 448);
+		}
 		const userAgent = await userAgentArgs(binary);
-		const extension = extensionSetup(extensions);
+		const extension = extensionSetup(extensions, console.error, { keptProfile: Boolean(keptProfile) });
 		if (extension.preferences) {
-			await fs.promises.mkdir(path.join(profileDir, "Default"));
-			await fs.promises.writeFile(path.join(profileDir, "Default", "Preferences"), JSON.stringify(extension.preferences));
+			if (!keptProfile) {
+				await fs.promises.mkdir(path.join(profileDir, "Default"));
+				await fs.promises.writeFile(path.join(profileDir, "Default", "Preferences"), JSON.stringify(extension.preferences));
+			}
 			await warnIfExtensionsIgnored(binary, console.error);
 		}
 		if (closed) throw new Error("Chrome launch was cancelled");
@@ -6652,6 +6726,12 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 			"--disable-sync",
 			"--password-store=basic",
 			...noSandbox ? ["--no-sandbox"] : [],
+			...keptProfile ? [
+				`--proxy-server=http://${proxyServer}`,
+				"--proxy-bypass-list=<-loopback>",
+				"--restore-last-session",
+				...process.platform === "darwin" ? ["--use-mock-keychain"] : []
+			] : [],
 			...extension.args,
 			"about:blank"
 		], {
@@ -6730,6 +6810,7 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 			if (closed) return;
 			closed = true;
 			const exited = waitForExit(child);
+			if (keptProfile && result) await closeGracefully(result.endpoint, exited);
 			killChild();
 			await launchPromise?.catch(() => {});
 			await exited;
@@ -7098,7 +7179,7 @@ var safeNavigation = (params) => {
 		return false;
 	}
 };
-var createDevToolsPolicy = ({ browserContextId, targetId }) => {
+var createDevToolsPolicy = ({ browserContextId, targetId, sharedBrowser = false }) => {
 	const sessions = /* @__PURE__ */ new Map();
 	const targets = /* @__PURE__ */ new Set([targetId]);
 	const ioHandles = /* @__PURE__ */ new Map();
@@ -7160,7 +7241,7 @@ var createDevToolsPolicy = ({ browserContextId, targetId }) => {
 			ok: true,
 			message
 		} : deny(message);
-		if (domain === "Tracing") return TRACING_METHODS.has(message.method) ? {
+		if (domain === "Tracing") return !sharedBrowser && TRACING_METHODS.has(message.method) ? {
 			ok: true,
 			message
 		} : deny(message);
@@ -7254,7 +7335,7 @@ var frontendViewport = (size) => ({
 	mobile: false,
 	deviceScaleFactor: size.deviceScaleFactor
 });
-var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) => {
+var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, sharedBrowser = false, onCopy }) => {
 	let relayStart = null;
 	let relay = null;
 	let contextStart = null;
@@ -7273,7 +7354,8 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
 		current.link?.close();
 		const policy = createDevToolsPolicy({
 			browserContextId: scopeContextId,
-			targetId: current.targetId
+			targetId: current.targetId,
+			sharedBrowser
 		});
 		const upstream = new import_websocket.default(pageSocketUrl(endpoint, current.targetId), {
 			maxPayload: MAX_MESSAGE_BYTES,
@@ -7432,6 +7514,8 @@ var createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, onCopy }) =
 		async dispose() {
 			stopCopies();
 			await close();
+			const frontendContext = await contextStart?.catch(() => null);
+			if (frontendContext && cdp.isOpen) await cdp.send("Target.disposeBrowserContext", { browserContextId: frontendContext }).catch(() => {});
 			for (const client of relay?.clients ?? []) client.terminate();
 			await new Promise((resolve) => relay ? relay.close(() => resolve()) : resolve());
 		}
@@ -7848,6 +7932,7 @@ var parseConfig = (value) => {
 	if (value.allowedNetworks !== void 0 && !Array.isArray(value.allowedNetworks)) throw new Error("config.allowedNetworks must be an array");
 	if (value.discoverDevServers !== void 0 && typeof value.discoverDevServers !== "boolean") throw new Error("config.discoverDevServers must be true or false");
 	if (value.noSandbox !== void 0 && typeof value.noSandbox !== "boolean") throw new Error("config.noSandbox must be true or false");
+	if (value.projectProfiles !== void 0 && typeof value.projectProfiles !== "boolean") throw new Error("config.projectProfiles must be true or false");
 	if (value.extensions !== void 0 && !Array.isArray(value.extensions)) throw new Error("config.extensions must be an array of extension folder paths");
 	const idleMinutes = parseBound(value.idleMinutes, "config.idleMinutes", MAX_IDLE_MINUTES);
 	const maxScopes = parseBound(value.maxScopes, "config.maxScopes", MAX_SCOPES);
@@ -7858,6 +7943,7 @@ var parseConfig = (value) => {
 		allowedNetworks: Object.freeze((value.allowedNetworks ?? []).map(parseAllowedNetwork)),
 		discoverDevServers: value.discoverDevServers === true,
 		noSandbox: value.noSandbox === true,
+		...value.projectProfiles === true ? { projectProfiles: true } : {},
 		extensions: Object.freeze((value.extensions ?? []).map((entry) => typeof entry === "string" ? entry.trim() : entry)),
 		idleMinutes,
 		maxScopes
@@ -8357,13 +8443,20 @@ var addProblem = (current, problem) => {
 	current.problems.push(problem);
 	if (current.problems.length > 50) current.problems.shift();
 };
-var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null } = {}) => {
-	const chrome = createChromeProcess({
+var profileContext = async (cdp) => {
+	const created = new Set((await cdp.send("Target.getBrowserContexts")).browserContextIds);
+	const { targetInfos } = await cdp.send("Target.getTargets");
+	const id = targetInfos.find((info) => info.browserContextId && !created.has(info.browserContextId))?.browserContextId;
+	if (!id) throw new Error("Chrome reported no page in its profile's own browser context");
+	return id;
+};
+var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null, profile = null } = {}) => {
+	const chrome = profile ? null : createChromeProcess({
 		chromePath,
 		extensions,
 		noSandbox
 	});
-	const proxy = createPolicyProxy({
+	const proxy = profile ? null : createPolicyProxy({
 		grants: [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)],
 		configPath,
 		devServerGrants: devServers ? () => devServers.grants() : null
@@ -8420,7 +8513,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		shutdownController.abort(dead);
 		for (const listener of deathListeners) listener(dead);
 	};
-	chrome.onExit(markDead);
+	const stopWatchingChrome = (profile ?? chrome).onExit(markDead);
 	const activeTab = () => tabs.get(activeTargetId) ?? null;
 	const runtime = {
 		get viewport() {
@@ -8439,7 +8532,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		controller: "none",
 		agentActive: false,
 		get chromePid() {
-			return chrome.process?.pid ?? null;
+			return (profile ? profile.chromePid : chrome.process?.pid) ?? null;
 		},
 		get url() {
 			return activeTab()?.url ?? "about:blank";
@@ -8615,7 +8708,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 	const handleTargetEvent = (event) => {
 		const info = event.params.targetInfo;
 		if (event.method === "Target.targetCreated") devtools?.targetCreated(info);
-		if (event.method === "Target.targetCreated" && isScopePage(info, contextId)) attachTab(info.targetId, info.openerId ?? null).then(async (current) => {
+		if (event.method === "Target.targetCreated" && isScopePage(info, contextId) && (!profile || tabs.has(info.openerId) || attaching.has(info.openerId))) attachTab(info.targetId, info.openerId ?? null).then(async (current) => {
 			await targetCreation;
 			return backgroundTargets.delete(current.targetId) ? current : activate(current);
 		}).catch(() => {});
@@ -8727,15 +8820,18 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		let nextCdp = null;
 		let nextContextId = null;
 		try {
-			const [proxyAddress, processInfo] = await Promise.all([proxy.listen(), chrome.ensure()]);
+			const [proxyAddress, processInfo] = await (profile ? profile.ensure(shutdownController.signal) : Promise.all([proxy.listen(), chrome.ensure()]));
 			if (closed) throw new Error("Browser runtime is closed");
 			nextCdp = await connectCdp(processInfo.endpoint);
-			const context = await nextCdp.send("Target.createBrowserContext", {
-				proxyServer: proxyAddress,
-				proxyBypassList: "<-loopback>"
-			});
-			if (typeof context.browserContextId !== "string") throw new Error("Chrome returned no browser context id");
-			nextContextId = context.browserContextId;
+			if (profile) nextContextId = await profileContext(nextCdp);
+			else {
+				const context = await nextCdp.send("Target.createBrowserContext", {
+					proxyServer: proxyAddress,
+					proxyBypassList: "<-loopback>"
+				});
+				if (typeof context.browserContextId !== "string") throw new Error("Chrome returned no browser context id");
+				nextContextId = context.browserContextId;
+			}
 			if (closed) throw new Error("Browser runtime is closed");
 			cdp = nextCdp;
 			contextId = nextContextId;
@@ -8745,6 +8841,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 				endpoint: processInfo.endpoint,
 				proxyAddress,
 				scopeContextId: contextId,
+				sharedBrowser: profile !== null,
 				onCopy: (text) => offerCopy(text, { devtools: true })
 			});
 			cdp.onClose(markDead);
@@ -8752,7 +8849,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			await cdp.send("Target.setDiscoverTargets", { discover: true });
 			await applyScale();
 		} catch (error) {
-			if (nextContextId && nextCdp?.isOpen) await nextCdp.send("Target.disposeBrowserContext", { browserContextId: nextContextId }).catch(() => {});
+			if (!profile && nextContextId && nextCdp?.isOpen) await nextCdp.send("Target.disposeBrowserContext", { browserContextId: nextContextId }).catch(() => {});
 			nextCdp?.close();
 			throw error;
 		}
@@ -8776,7 +8873,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			background
 		}).then((target) => {
 			if (typeof target.targetId !== "string") throw new Error("Chrome returned no page target id");
-			if (background) backgroundTargets.add(target.targetId);
+			if (background && !profile) backgroundTargets.add(target.targetId);
 			return target;
 		});
 		targetCreation = creation.catch(() => {});
@@ -9074,16 +9171,27 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 		if (closed) return;
 		closed = true;
 		shutdownController.abort(new DOMException("Browser runtime stopped", "AbortError"));
-		await chrome.close();
+		let disposing = null;
+		if (profile) {
+			disposing = devtools?.dispose();
+			let timer;
+			await Promise.race([Promise.allSettled([disposing, ...cdp?.isOpen ? [...tabs.keys()].map((targetId) => cdp.send("Target.closeTarget", { targetId })) : []]), new Promise((resolve) => {
+				timer = setTimeout(resolve, 5e3);
+			})]);
+			clearTimeout(timer);
+		} else await chrome.close();
 		cdp?.close();
-		await devtools?.dispose();
+		await (profile ? disposing : devtools?.dispose());
 		await surface.close();
 		inspector.close();
 		await pagePromise?.catch(() => {});
 		await actionQueue.catch(() => {});
 		eventCleanup?.();
 		for (const current of tabs.values()) clearTimeout(current.navigationTimer);
-		await proxy.close();
+		if (profile) {
+			stopWatchingChrome();
+			await profile.release();
+		} else await proxy.close();
 		contextId = null;
 		tabs.clear();
 		sessions.clear();
@@ -9316,6 +9424,188 @@ var createDevServerScanner = ({ platform = process.platform, spawn: spawn$2 = sp
 		return grants;
 	} };
 };
+// src/project-profiles.js
+var realPath = (directory) => {
+	try {
+		return fs.realpathSync.native(directory);
+	} catch {
+		return directory;
+	}
+};
+var projectRoot = (directory) => {
+	try {
+		const gitFile = path.join(directory, ".git");
+		const gitDir = path.resolve(directory, /^gitdir: (.+)$/m.exec(fs.readFileSync(gitFile, "utf8"))[1].trim());
+		const named = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, "gitdir"), "utf8").trim());
+		const common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, "commondir"), "utf8").trim());
+		if (realPath(named) === realPath(gitFile) && realPath(path.dirname(gitDir)) === realPath(path.join(common, "worktrees")) && path.basename(common) === ".git") return realPath(path.dirname(common));
+	} catch {}
+	return realPath(directory);
+};
+var profileId = (directory) => crypto.createHash("sha256").update(projectRoot(directory)).digest("hex").slice(0, 32);
+var settle = (map, id, work) => {
+	const done = Promise.all([map.get(id), work.catch(() => {})]).then(() => {});
+	map.set(id, done);
+	done.then(() => {
+		if (map.get(id) === done) map.delete(id);
+	});
+	return work;
+};
+var createProjectProfiles = ({ root, chromePath = null, extensions = [], noSandbox = false, allowedOrigins = [], allowedNetworks = [], configPath = null, devServers = null }) => {
+	const grants = [...originGrants(allowedOrigins), ...networkGrants(allowedNetworks)];
+	const projects = /* @__PURE__ */ new Map();
+	let closed = false;
+	const closings = /* @__PURE__ */ new Map();
+	const forgetting = /* @__PURE__ */ new Map();
+	const whenSettled = (id, signal) => new Promise((resolve, reject) => {
+		if (signal?.aborted) return reject(signal.reason);
+		const onAbort = () => reject(signal.reason);
+		signal?.addEventListener("abort", onAbort, { once: true });
+		Promise.all([forgetting.get(id), closings.get(id)]).then(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		});
+	});
+	const start = (id, entry) => {
+		entry.starting ??= (async () => {
+			if (closed || entry.released) throw new Error("Browser runtime is closed");
+			const proxyAddress = await entry.proxy.listen();
+			if (entry.released) throw new Error("Browser runtime is closed");
+			const chrome = createChromeProcess({
+				chromePath,
+				extensions,
+				noSandbox,
+				keptProfile: path.join(root, id),
+				proxyServer: proxyAddress
+			});
+			entry.chrome = chrome;
+			chrome.onExit(() => {
+				if (entry.chrome !== chrome) return;
+				entry.chrome = null;
+				entry.starting = null;
+				for (const listener of entry.exitListeners) listener();
+			});
+			try {
+				return [proxyAddress, await chrome.ensure()];
+			} catch (error) {
+				if (entry.chrome === chrome) entry.chrome = null;
+				throw error;
+			}
+		})().catch((error) => {
+			entry.starting = null;
+			throw error;
+		});
+		return entry.starting;
+	};
+	const shutdown = (id, entry) => {
+		entry.shutdown ??= settle(closings, id, (async () => {
+			entry.released = true;
+			await entry.chrome?.close();
+			await entry.starting?.catch(() => {});
+			await entry.proxy.close();
+		})());
+		return entry.shutdown;
+	};
+	return {
+		idOf: profileId,
+		acquire(directory) {
+			const id = profileId(directory);
+			let entry = projects.get(id);
+			if (!entry) {
+				entry = {
+					refs: 0,
+					released: false,
+					chrome: null,
+					starting: null,
+					exitListeners: /* @__PURE__ */ new Set(),
+					proxy: createPolicyProxy({
+						grants,
+						configPath,
+						devServerGrants: devServers ? () => devServers.grants() : null
+					})
+				};
+				projects.set(id, entry);
+			}
+			entry.refs += 1;
+			let released = false;
+			return {
+				id,
+				get chromePid() {
+					return entry.chrome?.process?.pid ?? null;
+				},
+				ensure: async (signal) => {
+					await whenSettled(id, signal);
+					return start(id, entry);
+				},
+				onExit(listener) {
+					entry.exitListeners.add(listener);
+					return () => entry.exitListeners.delete(listener);
+				},
+				async release() {
+					if (released) return;
+					released = true;
+					entry.refs -= 1;
+					if (entry.refs > 0) return;
+					if (projects.get(id) === entry) projects.delete(id);
+					await shutdown(id, entry);
+				}
+			};
+		},
+		kept(directory) {
+			const id = profileId(directory);
+			return fs.existsSync(path.join(root, id)) ? {
+				id,
+				project: projectRoot(directory)
+			} : null;
+		},
+		forget(id, closeChats) {
+			if (!/^[0-9a-f]{32}$/.test(id)) return Promise.reject(/* @__PURE__ */ new Error("Invalid profile id"));
+			const entry = projects.get(id);
+			projects.delete(id);
+			return settle(forgetting, id, Promise.resolve().then(async () => {
+				await closeChats();
+				if (entry) await shutdown(id, entry);
+				await closings.get(id);
+				await fs.promises.rm(path.join(root, id), {
+					recursive: true,
+					force: true
+				});
+			}));
+		},
+		async close() {
+			closed = true;
+			await Promise.all([...[...projects].map(([id, entry]) => shutdown(id, entry)), ...closings.values()]);
+		}
+	};
+};
+var setUpProjectProfiles = async ({ config, dataDir, devServers = null, log = console.error }) => {
+	const root = typeof dataDir === "string" && path.isAbsolute(dataDir) ? path.join(dataDir, "profiles") : null;
+	const folders = root ? await fs.promises.readdir(root, { withFileTypes: true }).catch(() => []) : [];
+	await Promise.all(folders.filter((entry) => entry.isDirectory()).map((entry) => closeStrayChrome(path.join(root, entry.name))));
+	if (config.projectProfiles !== true) {
+		if (root && fs.existsSync(root)) {
+			await fs.promises.rm(root, {
+				recursive: true,
+				force: true
+			});
+			log("Deleted the Chrome profiles that projectProfiles kept, since it is off.");
+		}
+		return null;
+	}
+	if (!root) {
+		log("projectProfiles needs the data folder OpenChamber gives its services (OPENCHAMBER_SERVICE_DATA_DIR); every chat gets a temporary profile instead.");
+		return null;
+	}
+	await fs.promises.mkdir(root, {
+		recursive: true,
+		mode: 448
+	});
+	return createProjectProfiles({
+		...config,
+		root,
+		devServers
+	});
+};
 // src/handback-wait.js
 var PROCESS_ID = crypto.randomUUID();
 var closed = (id) => ({
@@ -9468,12 +9758,12 @@ var createMemoryReader = ({ platform = process.platform, spawn: spawn$1 = spawn,
 	}
 	return treeBytes(processes, roots);
 };
-var statusView = (state, { directory = null, memory = null, history = [], locale = "en" } = {}) => {
+var statusView = (state, { directory = null, memory = null, history = [], locale = "en", kept = null } = {}) => {
 	const rows = [];
 	const scopes = state.scopes;
 	const bytesOf = (scope) => memory?.get(scope.chromePid);
 	if (memory) {
-		const total = scopes.reduce((sum, scope) => sum + (bytesOf(scope) ?? 0), 0);
+		const total = [...new Set(scopes.map((scope) => scope.chromePid))].reduce((sum, pid) => sum + (memory.get(pid) ?? 0), 0);
 		rows.push({
 			kind: "line",
 			id: "chrome",
@@ -9495,7 +9785,8 @@ var statusView = (state, { directory = null, memory = null, history = [], locale
 		const activity = t(scope.agentActive ? "section.agentWorking" : inControl ? "section.youControl" : "section.idle", {}, locale);
 		const { errors = 0, warnings = 0 } = scope.problems ?? {};
 		const tabs = scope.tabs?.length ?? 0;
-		const bytes = scopes.length > 1 ? bytesOf(scope) : void 0;
+		const ownChrome = scopes.every((other) => other === scope || other.chromePid !== scope.chromePid);
+		const bytes = scopes.length > 1 && ownChrome ? bytesOf(scope) : void 0;
 		rows.push({
 			kind: "line",
 			id: `browser-${key}`,
@@ -9531,9 +9822,22 @@ var statusView = (state, { directory = null, memory = null, history = [], locale
 		tone: "muted",
 		text: t(directory ? "section.noneInProject" : "section.noneYet", {}, locale)
 	});
+	if (kept) rows.push({
+		kind: "line",
+		id: "kept-profile",
+		label: t("section.keptProfile", {}, locale),
+		tooltip: clip(t("section.keptProfileTooltip", { project: kept.project }, locale), TEXT_MAX),
+		actions: [{
+			kind: "button",
+			id: `forget-${kept.id}`,
+			label: t("section.forget", {}, locale),
+			variant: "outline",
+			confirm: t("section.forgetConfirm", {}, locale)
+		}]
+	});
 	return { rows };
 };
-var createStatusSection = ({ runtime, readMemory = createMemoryReader(), now = Date.now }) => {
+var createStatusSection = ({ runtime, readMemory = createMemoryReader(), now = Date.now, profiles = null }) => {
 	let memory = null;
 	let history = [];
 	let sampledAt = -1e400;
@@ -9563,15 +9867,25 @@ var createStatusSection = ({ runtime, readMemory = createMemoryReader(), now = D
 	};
 	return {
 		async view(directory, locale) {
-			await sample(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger));
+			await sample([...new Set(runtime.state().scopes.map((scope) => scope.chromePid).filter(Number.isInteger))]);
+			const kept = directory && profiles ? profiles.kept(directory) : null;
 			return statusView(runtime.state(), {
 				directory,
 				memory,
 				history,
-				locale
+				locale,
+				kept
 			});
 		},
 		async act(id) {
+			const forget = profiles ? /^forget-([0-9a-f]{32})$/.exec(id) : null;
+			if (forget) {
+				const [, profileId] = forget;
+				await profiles.forget(profileId, () => Promise.all(runtime.state().scopes.filter((scope) => profiles.idOf(scope.directory) === profileId).map((scope) => runtime.closeScope(scope.id).catch(() => {})))).catch((error) => {
+					throw new PhraseError("error.forgetFailed", { reason: error.message });
+				});
+				return;
+			}
 			const scope = runtime.state().scopes.find((candidate) => id === `close-${scopeKey(candidate.id)}`);
 			if (!scope) throw new PhraseError("error.alreadyClosed");
 			await runtime.closeScope(scope.id);
@@ -9724,12 +10038,15 @@ var handleInspector = async (runtime, operation, request, url) => {
 	if (!entryId || typeof body.includeBody !== "boolean") return null;
 	return runtime.inspectorRequest(captureId, entryId, body.includeBody);
 };
-var createService = ({ runtime, token, port = 0 }) => {
+var createService = ({ runtime, token, port = 0, profiles = null }) => {
 	if (!runtime?.perform || !runtime?.close) throw new Error("createService requires a browser runtime");
 	if (typeof token !== "string" || token.length === 0) throw new Error("createService requires a bearer token");
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Service port must be from 0 to 65535");
 	const activeRequests = /* @__PURE__ */ new Set();
-	const status = createStatusSection({ runtime });
+	const status = createStatusSection({
+		runtime,
+		profiles
+	});
 	let listening = false;
 	let closePromise = null;
 	const handle = async (request, response, signal) => {
@@ -10081,6 +10398,7 @@ var createService = ({ runtime, token, port = 0 }) => {
 			if (closePromise) return closePromise;
 			closePromise = (async () => {
 				for (const controller of activeRequests) controller.abort(new DOMException("Service stopped", "AbortError"));
+				await profiles?.close();
 				await runtime.close();
 				if (listening) {
 					const closed = new Promise((resolve) => server.close(resolve));
@@ -10146,9 +10464,18 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 	if (!runtime) await removeAbandonedProfiles();
 	const devServers = config.discoverDevServers ? createDevServerScanner() : null;
 	const marks = env["OPENCHAMBER_HOST_CALLBACK_URL"] ? createSessionMarks({ host: createServiceHost({ env }) }) : null;
+	const profiles = await setUpProjectProfiles({
+		config,
+		dataDir: env[OPENCHAMBER_SERVICE_DATA_DIR],
+		devServers
+	});
 	const service = createService({
 		runtime: runtime ?? createBrowserManager({
-			createRuntime: () => createBrowserRuntime({
+			createRuntime: profiles ? (context) => createBrowserRuntime({
+				...config,
+				devServers,
+				profile: profiles.acquire(context.directory)
+			}) : () => createBrowserRuntime({
 				...config,
 				devServers
 			}),
@@ -10157,7 +10484,8 @@ var startService = async ({ env = process.env, configPath, runtime } = {}) => {
 			...config.maxScopes ? { maxScopes: config.maxScopes } : {}
 		}),
 		token,
-		port: readPort(env.OPENCHAMBER_SERVICE_PORT)
+		port: readPort(env.OPENCHAMBER_SERVICE_PORT),
+		profiles
 	});
 	await service.listen();
 	return service;

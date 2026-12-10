@@ -369,3 +369,100 @@ test("closes the browser a Close button names, and refuses one that is gone", as
   assert.deepEqual(closed, [scopes[1].id]);
   await assert.rejects(section.act("close-0000000000000000"), /already closed/);
 });
+
+test("counts a Chrome that a project's chats share once, and gives none of them its memory", () => {
+  const scopes = [
+    scope("ses_1", { chromePid: 10 }),
+    scope("ses_2", { chromePid: 10 }),
+    scope("ses_3", { chromePid: 20 }),
+  ];
+  const view = statusView(
+    { controller: "none", scopes },
+    {
+      directory: "/repo",
+      memory: new Map([
+        [10, 600 * MIB],
+        [20, 300 * MIB],
+      ]),
+    },
+  );
+
+  assertValid(view);
+  assert.equal(view.rows[0].value, "900 MB");
+  assert.deepEqual(
+    view.rows.slice(1).map((row) => row.value),
+    [undefined, undefined, "300 MB"],
+  );
+});
+
+test("shows the project's kept profile with Forget, which closes its browsers first", async () => {
+  const id = "f".repeat(32);
+  const closed = [];
+  const scopes = [
+    scope("ses_1"),
+    scope("ses_2", { directory: "/other", id: JSON.stringify(["/other", "ses_2"]) }),
+  ];
+  const forgotten = [];
+  const profiles = {
+    idOf: (directory) => (directory === "/repo" ? id : "0".repeat(32)),
+    kept: (directory) => (directory === "/repo" ? { id, project: "/repo" } : null),
+    async forget(profileId, closeChats) {
+      await closeChats();
+      forgotten.push(profileId);
+    },
+  };
+  const section = createStatusSection({
+    runtime: {
+      state: () => ({ controller: "none", scopes }),
+      closeScope: async (scopeId) => {
+        closed.push(scopeId);
+      },
+    },
+    readMemory: async () => null,
+    profiles,
+  });
+
+  const view = await section.view("/repo", "es");
+  assertValid(view);
+  assert.deepEqual(view.rows.at(-1), {
+    kind: "line",
+    id: "kept-profile",
+    label: "Sesiones guardadas",
+    tooltip: "Cookies, sesiones iniciadas y datos de sitios que guardan los navegadores de /repo",
+    actions: [
+      {
+        kind: "button",
+        id: `forget-${id}`,
+        label: "Olvidar",
+        variant: "outline",
+        confirm: "¿Olvidarlas?",
+      },
+    ],
+  });
+  assert.equal(
+    (await section.view("/other")).rows.some((row) => row.id === "kept-profile"),
+    false,
+  );
+
+  await section.act(`forget-${id}`);
+  assert.deepEqual(closed, [scopes[0].id]);
+  assert.deepEqual(forgotten, [id]);
+
+  // A profile the service cannot delete says so in the user's language, with the system's reason.
+  profiles.forget = async () => {
+    throw new Error("EACCES: permission denied");
+  };
+  const failure = await section.act(`forget-${id}`).catch((error) => error);
+  assert.equal(
+    failure.say("es"),
+    "No se pudieron borrar las sesiones guardadas del proyecto: EACCES: permission denied",
+  );
+  // Without the option there is nothing to forget.
+  await assert.rejects(
+    createStatusSection({
+      runtime: { state: () => ({ scopes }) },
+      readMemory: async () => null,
+    }).act(`forget-${id}`),
+    /already closed/,
+  );
+});

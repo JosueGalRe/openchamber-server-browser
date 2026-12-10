@@ -180,6 +180,11 @@ export const en = {
   "section.closeConfirm": "Close it?",
   "section.noneInProject": "No browser in this project. The agent opens one with openchamber_web.",
   "section.noneYet": "No browser yet. The agent opens one with openchamber_web.",
+  "section.keptProfile": "Kept sign-ins",
+  "section.keptProfileTooltip":
+    "Cookies, sign-ins, and site data that the browsers of {project} keep",
+  "section.forget": "Forget",
+  "section.forgetConfirm": "Forget them?",
 
   "menu.copy": "Copy",
   "menu.paste": "Paste",
@@ -197,6 +202,7 @@ export const en = {
   "error.scopeLimit":
     "The browser scope limit ({max}) is in use by chats active in the last minute; try again shortly",
   "error.alreadyClosed": "This browser is already closed",
+  "error.forgetFailed": "Could not delete the project's kept sign-ins: {reason}",
   "error.tapToType": "Tap the page to take control, then type",
   "error.tabGone": "That tab is no longer open",
   "error.absoluteUrl": "Open an absolute http(s) URL",

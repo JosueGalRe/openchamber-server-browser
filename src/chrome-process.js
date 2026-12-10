@@ -233,15 +233,29 @@ const readExtension = (entry) => {
   // Chrome also reads manifests that JSON.parse rejects, such as ones with comments, so such a folder still loads; only its id is unknown.
   if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest))
     return { folder, id: null };
-  return { folder, id: extensionId(folder, manifest) };
+  const proxy = [manifest.permissions, manifest.optional_permissions].some(
+    (list) => Array.isArray(list) && list.includes("proxy"),
+  );
+  return { folder, id: extensionId(folder, manifest), proxy };
+};
+
+// An extension's proxy setting outranks the --proxy-server a kept profile's
+// Chrome gets, and would take pages around the egress policy.
+const keptProfileProblem = ({ id, proxy }) => {
+  if (!id)
+    return "the service cannot read its manifest.json to check that it leaves Chrome's proxy alone, which projectProfiles needs";
+  if (proxy)
+    return 'it asks for the "proxy" permission, which would take pages around the egress policy while projectProfiles is on';
+  return undefined;
 };
 
 // Pages run in browser contexts the service creates, which Chrome treats as
 // incognito, so each extension is also allowed there through the new profile's
 // preferences. A folder that cannot be used is logged and left out.
-export const extensionSetup = (entries, log = console.error) => {
+export const extensionSetup = (entries, log = console.error, { keptProfile = false } = {}) => {
   const extensions = entries.flatMap((entry) => {
-    const { problem, ...extension } = readExtension(entry);
+    const read = readExtension(entry);
+    const { problem = keptProfile ? keptProfileProblem(read) : undefined, ...extension } = read;
     const name = typeof entry === "string" && entry ? entry : JSON.stringify(entry);
     if (problem) {
       log(`Skipping extension ${name} from config.extensions: ${problem}.`);
@@ -327,11 +341,95 @@ const waitForExit = (processToWait) => {
   return new Promise((resolve) => processToWait.once("exit", resolve));
 };
 
+// A Chrome the service could not stop, as when the host killed the service,
+// still holds a kept profile, and Chrome refuses a second one on it. Three
+// seconds at most, which still leaves a launch inside an agent request.
+export const closeStrayChrome = async (directory) => {
+  // Chrome names itself in the lock as host-pid, and writes its session until it exits.
+  const lock = path.join(directory, "SingletonLock");
+  const pid = Number(/-(\d+)$/.exec(await fs.promises.readlink(lock).catch(() => ""))?.[1]);
+  const alive =
+    pid > 0
+      ? async () => {
+          try {
+            process.kill(pid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        }
+      : () =>
+          fs.promises.lstat(lock).then(
+            () => true,
+            () => false,
+          );
+  // A lock naming a Chrome that has stopped is one the next Chrome takes over.
+  const endpoint =
+    !(pid > 0) || (await alive())
+      ? parseEndpoint(
+          await fs.promises
+            .readFile(path.join(directory, "DevToolsActivePort"), "utf8")
+            .catch(() => ""),
+        )
+      : null;
+  const cdp = endpoint
+    ? await connectCdp(endpoint, { handshakeTimeoutMs: 500, commandTimeoutMs: 500 }).catch(
+        () => null,
+      )
+    : null;
+  if (cdp) {
+    await cdp.send("Browser.close").catch(() => {});
+    cdp.close();
+    const deadline = Date.now() + 2_000;
+    while (Date.now() < deadline && (await alive())) await wait(50);
+  }
+  // A port file from an earlier Chrome would read as this launch's.
+  await fs.promises.rm(path.join(directory, "DevToolsActivePort"), { force: true });
+};
+
+const prepareKeptProfile = async (directory) => {
+  await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
+  const stat = await fs.promises.lstat(directory);
+  if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid())) {
+    throw new Error(
+      `Cannot keep a Chrome profile in ${directory}: it is not a folder this user owns`,
+    );
+  }
+  await fs.promises.chmod(directory, 0o700);
+  await closeStrayChrome(directory);
+  // --restore-last-session brings the last session's cookies back; without
+  // these files it has no tabs to reopen, which would belong to no chat.
+  for (const name of ["Sessions", "Sessions_Encrypted"]) {
+    await fs.promises.rm(path.join(directory, "Default", name), {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+    });
+  }
+};
+
+// Chrome writes cookies to disk every 30 seconds or so, and on a normal exit.
+// Two and a half seconds at most, inside the host's five-second stop.
+const closeGracefully = async (endpoint, exited) => {
+  const cdp = await connectCdp(endpoint, { handshakeTimeoutMs: 500, commandTimeoutMs: 500 }).catch(
+    () => null,
+  );
+  if (!cdp) return;
+  await cdp.send("Browser.close").catch(() => {});
+  await Promise.race([exited, wait(1_500)]);
+  cdp.close();
+};
+
+// keptProfile is a project's profile folder, kept across launches. Its pages
+// use the profile's own context, which has no proxy of its own, so the policy
+// proxy goes on the command line for all of Chrome.
 export const createChromeProcess = ({
   chromePath = null,
   extensions = [],
   noSandbox = false,
   startupTimeoutMs = 15_000,
+  keptProfile = null,
+  proxyServer = null,
 } = {}) => {
   let launchPromise = null;
   let child = null;
@@ -344,7 +442,7 @@ export const createChromeProcess = ({
     if (!profileDir) return;
     const directory = profileDir;
     profileDir = null;
-    await fs.promises.rm(directory, { recursive: true, force: true });
+    if (!keptProfile) await fs.promises.rm(directory, { recursive: true, force: true });
   };
 
   const killChild = () => {
@@ -361,16 +459,26 @@ export const createChromeProcess = ({
 
   const launch = async () => {
     const binary = resolveChromePath(chromePath);
-    profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), PROFILE_PREFIX));
-    await fs.promises.chmod(profileDir, 0o700);
+    if (keptProfile) {
+      profileDir = keptProfile;
+      await prepareKeptProfile(profileDir);
+    } else {
+      profileDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), PROFILE_PREFIX));
+      await fs.promises.chmod(profileDir, 0o700);
+    }
     const userAgent = await userAgentArgs(binary);
-    const extension = extensionSetup(extensions);
+    const extension = extensionSetup(extensions, console.error, {
+      keptProfile: Boolean(keptProfile),
+    });
     if (extension.preferences) {
-      await fs.promises.mkdir(path.join(profileDir, "Default"));
-      await fs.promises.writeFile(
-        path.join(profileDir, "Default", "Preferences"),
-        JSON.stringify(extension.preferences),
-      );
+      // A kept profile's pages are not incognito, and its own Preferences stay.
+      if (!keptProfile) {
+        await fs.promises.mkdir(path.join(profileDir, "Default"));
+        await fs.promises.writeFile(
+          path.join(profileDir, "Default", "Preferences"),
+          JSON.stringify(extension.preferences),
+        );
+      }
       await warnIfExtensionsIgnored(binary, console.error);
     }
     if (closed) throw new Error("Chrome launch was cancelled");
@@ -392,6 +500,17 @@ export const createChromeProcess = ({
         "--disable-sync",
         "--password-store=basic",
         ...(noSandbox ? ["--no-sandbox"] : []),
+        ...(keptProfile
+          ? [
+              `--proxy-server=http://${proxyServer}`,
+              "--proxy-bypass-list=<-loopback>",
+              // Keeps session cookies, as a browser that restores its last session does.
+              "--restore-last-session",
+              // Without it, macOS Chrome takes its cookie key from the login Keychain,
+              // which a locked Keychain withholds and another build must ask the user for.
+              ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+            ]
+          : []),
         ...extension.args,
         "about:blank",
       ],
@@ -470,6 +589,7 @@ export const createChromeProcess = ({
       closed = true;
       const processToWait = child;
       const exited = waitForExit(processToWait);
+      if (keptProfile && result) await closeGracefully(result.endpoint, exited);
       killChild();
       await launchPromise?.catch(() => {});
       await exited;

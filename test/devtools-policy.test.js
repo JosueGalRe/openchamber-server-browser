@@ -62,6 +62,27 @@ test("binds cookie commands to the scope's context", () => {
   });
 });
 
+test("refuses tracing in a Chrome a project's chats share, where a trace covers every chat's tabs", () => {
+  const policy = createDevToolsPolicy({
+    browserContextId: "profile",
+    targetId: "page-1",
+    sharedBrowser: true,
+  });
+
+  for (const method of ["Tracing.start", "Tracing.end", "Tracing.getCategories"]) {
+    assert.equal(
+      command(policy, method, {}).response?.error?.message,
+      "Command is not available for this page",
+      method,
+    );
+  }
+  // The rest stays as for a chat's own Chrome: cookie commands keep to the profile's context.
+  assert.equal(command(policy, "Runtime.evaluate", { expression: "1" }).ok, true);
+  assert.deepEqual(command(policy, "Storage.getCookies", {}).message.params, {
+    browserContextId: "profile",
+  });
+});
+
 test("follows the page's own child sessions and stream handles", () => {
   const policy = createDevToolsPolicy({ browserContextId: "ctx-1", targetId: "page-1" });
   const event = (message) => policy.event(JSON.stringify(message));
