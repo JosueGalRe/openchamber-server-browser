@@ -674,7 +674,7 @@ var authNoticeText = ({ origin, intakeUrl, nodePath, entryPath, rejected }) => {
 	const first = rejected ? `${origin} refused the username and password the browser had.` : `${origin} asks for a username and password (HTTP authentication), and the browser has none for it.`;
 	if (!intakeUrl) return `${first} Add it to basicAuth in the extension's config.json.`;
 	const names = basicAuthEnv(origin);
-	return `${first} Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, args ${JSON.stringify([
+	return `${first} ${rejected ? "First call openchamber_secret with action secret.forget, so the card asks the user again instead of reusing what this chat remembered; if the card offers saved fields, tell the user the site refused them. " : ""}Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, args ${JSON.stringify([
 		entryPath,
 		"basic-auth",
 		origin,

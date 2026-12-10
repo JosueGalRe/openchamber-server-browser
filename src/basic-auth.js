@@ -186,8 +186,12 @@ export const authNoticeText = ({ origin, intakeUrl, nodePath, entryPath, rejecte
     : `${origin} asks for a username and password (HTTP authentication), and the browser has none for it.`;
   if (!intakeUrl) return `${first} Add it to basicAuth in the extension's config.json.`;
   const names = basicAuthEnv(origin);
+  // A remembered field would go back without a card, and the site refuse it again.
+  const forget = rejected
+    ? "First call openchamber_secret with action secret.forget, so the card asks the user again instead of reusing what this chat remembered; if the card offers saved fields, tell the user the site refused them. "
+    : "";
   return (
-    `${first} Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, ` +
+    `${first} ${forget}Ask the user for them with the openchamber_secret tool, action secret.run: program ${JSON.stringify(nodePath)}, ` +
     `args ${JSON.stringify([entryPath, "basic-auth", origin, intakeUrl])}, inputs with env ${names.username} for the username and ${names.password} for the password, labeled with ${origin}. ` +
     "Then open the page again. Never ask for the password in the chat."
   );

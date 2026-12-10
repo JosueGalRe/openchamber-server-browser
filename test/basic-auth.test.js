@@ -210,6 +210,18 @@ test("names the origin and the command in the notice", () => {
     authNoticeText({ origin: "https://a.example", intakeUrl: null, rejected: true }),
     /refused.*config\.json/,
   );
+  assert.doesNotMatch(text, /secret\.forget/);
+  assert.match(
+    authNoticeText({
+      origin: "https://a.example",
+      intakeUrl: "http://127.0.0.1:9/basic-auth/x",
+      nodePath: "node",
+      entryPath: "/ext/service/main.js",
+      rejected: true,
+    }),
+    /^https:\/\/a\.example refused .* First call openchamber_secret with action secret\.forget, .* action secret\.run: /,
+    "a refused password is not handed over again from what the chat remembered",
+  );
 });
 
 const runtimeStub = { perform: async () => ({}), close: async () => {} };
