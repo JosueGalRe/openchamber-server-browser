@@ -12,6 +12,9 @@ The stack's versions and the files whose first line says they are shared with th
 
 - The dock (`src/frames/dock.tsx`) and the Browser inspector page (`src/frames/inspector.tsx`) are Solid 2, bundled into `panel/main.js` and `panel/inspector.js`. Their styles are in `panel/index.html` and `panel/inspector.html`, keyed to the classes and ARIA the components draw.
 - Solid 2 is not Solid 1: read `node_modules/solid-js/CHEATSHEET.md` first. No signal written in a component body or a computation; props are read as `props.x`; ARIA booleans are the strings `"true"`/`"false"`.
+- The host calls a listener at once, as it subscribes, with its last snapshot (`onReady`, `onSession`, `onDirectory` and every other `on…`). Subscribed in a component's body, the listener writes a signal while the component mounts, which Solid 2's development build throws on. Subscribe inside `onSettled` and unsubscribe in its cleanup, as `dock.tsx` and `inspector.tsx` do; a frame's entry (`dock-main.tsx`, `inspector-main.tsx`) may subscribe before it renders, since nothing is mounting yet.
+- `flush()` throws inside `onSettled`: a listener that flushes subscribes from a `queueMicrotask` there.
+- The production build says nothing about either: check with Solid's development build, which the `ui` tests (`src/**/*.test.tsx`, in happy-dom) run against.
 - Frames run in `sandbox="allow-scripts"`, without `allow-forms`: no `type="submit"`; a button's `onClick` and Enter handled by hand.
 - A field the user types in is not bound as a value, which a poll would write over: an effect sets it when what it shows changes.
 - With the rail along the bottom the dock is short and the host does not say so: only CSS on the frame's own size. `(max-height: 480px)` and `(min-width: 720px)` are the cuts the other extensions use too: keep them.
