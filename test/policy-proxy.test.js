@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { fileURLToPath } from "node:url";
 import { classifyProxyTarget, createPolicyProxy } from "../src/policy-proxy.js";
 
@@ -74,7 +74,7 @@ test("denies a hostname when any DNS answer is unsafe", async () => {
 test("explains how to allow a blocked private origin", async (context) => {
   const proxy = createPolicyProxy({ configPath: "/extension/config.json" });
   const proxyAddress = await proxy.listen();
-  context.after(() => proxy.close());
+  context.onTestFinished(() => proxy.close());
   const proxyPort = Number(proxyAddress.split(":").at(-1));
   const response = await new Promise((resolve, reject) => {
     http
@@ -102,12 +102,12 @@ test("closes an HTTP upstream when its browser connection aborts", async (contex
     socket.once("close", () => upstreamClosed.resolve());
   });
   const upstreamPort = await listen(upstream);
-  context.after(() => close(upstream));
+  context.onTestFinished(() => close(upstream));
   const proxy = createPolicyProxy({
     grants: [{ host: "127.0.0.1", port: upstreamPort, protocol: "http:" }],
   });
   const proxyAddress = await proxy.listen();
-  context.after(() => proxy.close());
+  context.onTestFinished(() => proxy.close());
   const proxyPort = Number(proxyAddress.split(":").at(-1));
   const request = http.request({
     host: "127.0.0.1",
@@ -134,7 +134,7 @@ test("does not open an upstream after the browser aborts during DNS lookup", asy
     socket.destroy();
   });
   const upstreamPort = await listen(upstream);
-  context.after(() => close(upstream));
+  context.onTestFinished(() => close(upstream));
   const proxy = createPolicyProxy({
     grants: [{ host: "deferred.test", port: upstreamPort, protocol: "http:" }],
     lookup: async () => {
@@ -143,7 +143,7 @@ test("does not open an upstream after the browser aborts during DNS lookup", asy
     },
   });
   const proxyAddress = await proxy.listen();
-  context.after(() => proxy.close());
+  context.onTestFinished(() => proxy.close());
   const proxyPort = Number(proxyAddress.split(":").at(-1));
   const request = http.request({
     host: "127.0.0.1",
@@ -174,12 +174,12 @@ test("closes a CONNECT upstream when its browser socket closes", async (context)
     socket.once("close", () => upstreamClosed.resolve());
   });
   const upstreamPort = await listen(upstream);
-  context.after(() => close(upstream));
+  context.onTestFinished(() => close(upstream));
   const proxy = createPolicyProxy({
     grants: [{ host: "127.0.0.1", port: upstreamPort, protocol: "https:" }],
   });
   const proxyAddress = await proxy.listen();
-  context.after(() => proxy.close());
+  context.onTestFinished(() => proxy.close());
   const proxyPort = Number(proxyAddress.split(":").at(-1));
   const client = net.connect({ host: "127.0.0.1", port: proxyPort });
   const connected = Promise.withResolvers();
@@ -206,7 +206,7 @@ test(
     const child = spawn(process.execPath, [fileURLToPath(fixture)], {
       stdio: ["ignore", "pipe", "pipe"],
     });
-    context.after(() => {
+    context.onTestFinished(() => {
       if (child.exitCode === null) child.kill();
     });
     let stdout = "";
@@ -308,7 +308,7 @@ test("points a blocked loopback address at development-server discovery", async 
   ]) {
     const proxy = createPolicyProxy({ devServerGrants });
     const proxyAddress = await proxy.listen();
-    context.after(() => proxy.close());
+    context.onTestFinished(() => proxy.close());
     const response = await new Promise((resolve, reject) => {
       http
         .get(

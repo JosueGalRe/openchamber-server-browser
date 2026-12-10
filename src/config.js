@@ -141,7 +141,7 @@ export const loadConfig = ({ entryUrl = import.meta.url, configPath } = {}) => {
     value = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
   } catch (error) {
     if (error instanceof SyntaxError)
-      throw new Error(`Invalid JSON in ${resolvedPath}: ${error.message}`);
+      throw new Error(`Invalid JSON in ${resolvedPath}: ${error.message}`, { cause: error });
     if (error?.code !== "ENOENT") throw error;
   }
   return Object.freeze({ ...parseConfig(value), configPath: resolvedPath });

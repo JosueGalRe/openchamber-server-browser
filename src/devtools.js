@@ -35,6 +35,14 @@ const pageSocketUrl = (browserEndpoint, targetId) => {
   return url.href;
 };
 
+// The panel's CSS size and the viewer's pixel ratio.
+const frontendViewport = (size) => ({
+  width: size.width,
+  height: size.height,
+  mobile: false,
+  deviceScaleFactor: size.deviceScaleFactor,
+});
+
 // Chrome DevTools for one tab at a time. The frontend is the one bundled with
 // this Chrome, so it always speaks its protocol. It runs in a window of its own
 // browser context, which the shared surface shows instead of the tab, and
@@ -48,13 +56,6 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
   let contextId = null;
   let session = null;
   let creation = Promise.resolve();
-  // The panel's CSS size and the viewer's pixel ratio.
-  const frontendViewport = (size) => ({
-    width: size.width,
-    height: size.height,
-    mobile: false,
-    deviceScaleFactor: size.deviceScaleFactor,
-  });
   const stopCopies = cdp.onEvent((event) => {
     if (
       event.method === "Runtime.bindingCalled" &&
@@ -202,7 +203,7 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
       stillOpening();
       const browserContextId = await ensureContext(port);
       stillOpening();
-      current.created = cdp
+      const created = cdp
         .send("Target.createTarget", {
           url: `devtools://devtools/bundled/inspector.html?ws=127.0.0.1:${port}/devtools/${current.token}`,
           browserContextId,
@@ -216,8 +217,9 @@ export const createDevTools = ({ cdp, endpoint, proxyAddress, scopeContextId, on
           current.frontendTargetId = target.targetId;
           return target;
         });
-      creation = current.created.catch(() => {});
-      await current.created;
+      current.created = created;
+      creation = created.catch(() => {});
+      await created;
       stillOpening();
       const sessionId = await cdp.attach(current.frontendTargetId);
       stillOpening();

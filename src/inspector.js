@@ -80,6 +80,32 @@ const withDeadline = (operation) =>
       .finally(() => clearTimeout(timer));
   });
 
+const completeResponse = (entry, response, timestamp, state = "pending") => {
+  const headers = formatHeaders(response?.headers);
+  return {
+    ...entry,
+    responseHeaders: headers.headers,
+    truncated: entry.truncated || headers.truncated,
+    row: {
+      ...entry.row,
+      status: Number.isInteger(response?.status) ? finiteOrNull(response.status) : null,
+      statusText: boundedString(response?.statusText, 128),
+      mimeType: boundedString(response?.mimeType, 128),
+      encodedBytes: finiteOrNull(response?.encodedDataLength),
+      state,
+      durationMs:
+        state === "complete" && Number.isFinite(timestamp)
+          ? finiteOrNull(Math.max(0, (timestamp - entry.started) * 1_000))
+          : null,
+      fromCache:
+        entry.row.fromCache ||
+        response?.fromDiskCache === true ||
+        response?.fromServiceWorker === true ||
+        response?.fromPrefetchCache === true,
+    },
+  };
+};
+
 const createCapture = ({ captureId, tab, startedAt }) => {
   const consoleRows = new Map();
   const networkRows = new Map();
@@ -116,36 +142,11 @@ const createCapture = ({ captureId, tab, startedAt }) => {
   const trim = () => {
     while (consoleRows.size > MAX_CONSOLE_ROWS) evict(consoleRows, consoleRows.keys().next().value);
     while (networkRows.size > MAX_NETWORK_ROWS) evict(networkRows, networkRows.keys().next().value);
+    // oxlint-disable-next-line no-unmodified-loop-condition -- evict() lowers retainedBytes.
     while (retainedBytes > MAX_CAPTURE_BYTES && (consoleRows.size || networkRows.size)) {
       const rows = consoleRows.size ? consoleRows : networkRows;
       evict(rows, rows.keys().next().value);
     }
-  };
-
-  const completeResponse = (entry, response, timestamp, state = "pending") => {
-    const headers = formatHeaders(response?.headers);
-    return {
-      ...entry,
-      responseHeaders: headers.headers,
-      truncated: entry.truncated || headers.truncated,
-      row: {
-        ...entry.row,
-        status: Number.isInteger(response?.status) ? finiteOrNull(response.status) : null,
-        statusText: boundedString(response?.statusText, 128),
-        mimeType: boundedString(response?.mimeType, 128),
-        encodedBytes: finiteOrNull(response?.encodedDataLength),
-        state,
-        durationMs:
-          state === "complete" && Number.isFinite(timestamp)
-            ? finiteOrNull(Math.max(0, (timestamp - entry.started) * 1_000))
-            : null,
-        fromCache:
-          entry.row.fromCache ||
-          response?.fromDiskCache === true ||
-          response?.fromServiceWorker === true ||
-          response?.fromPrefetchCache === true,
-      },
-    };
   };
 
   const event = (method, params) => {
@@ -241,7 +242,7 @@ const createCapture = ({ captureId, tab, startedAt }) => {
   const batch = (after) => {
     const changed = [...consoleRows.values(), ...networkRows.values()]
       .filter((entry) => entry.revision > after)
-      .sort((left, right) => left.revision - right.revision);
+      .toSorted((left, right) => left.revision - right.revision);
     const reply = {
       cursor: after,
       more: false,
@@ -372,7 +373,8 @@ export const createInspector = ({ send }) => {
     },
     // The tab went away or another one came forward.
     endTab(sessionId) {
-      for (const capture of [...captures.values()])
+      // A copy: end() deletes from captures.
+      for (const capture of Array.from(captures.values()))
         if (capture.tab.sessionId === sessionId) end(capture);
     },
     async evaluate(captureId, expression) {
@@ -522,7 +524,7 @@ export const createInspector = ({ send }) => {
       return fitReply(outcome.value);
     },
     close() {
-      for (const capture of [...captures.values()]) end(capture);
+      for (const capture of Array.from(captures.values())) end(capture);
     },
   };
 };

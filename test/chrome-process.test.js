@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import {
   createChromeProcess,
   extensionSetup,
@@ -32,9 +32,9 @@ test(
     fs.writeFileSync(path.join(abandoned, "Default", "Cookies"), "cookies");
     fs.writeFileSync(path.join(abandoned, "lockfile"), "");
     const unrelated = fs.mkdtempSync(path.join(os.tmpdir(), "openchamber-other-"));
-    context.after(() => fs.rmSync(unrelated, { recursive: true, force: true }));
+    context.onTestFinished(() => fs.rmSync(unrelated, { recursive: true, force: true }));
     const chrome = createChromeProcess({ chromePath });
-    context.after(() => chrome.close());
+    context.onTestFinished(() => chrome.close());
     const { profileDir } = await chrome.ensure();
 
     // When a new service starts two minutes later, then only the abandoned profile is gone.
@@ -180,7 +180,7 @@ test("loads usable extension folders and allows them in the pages' incognito con
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-extensions-")),
   );
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
   const folder = (name, manifest) => {
     const directory = path.join(root, name);
     fs.mkdirSync(directory);
@@ -259,7 +259,7 @@ test("names an extension with a manifest key as Chromium does, with or without P
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-extensions-")),
   );
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
   const idFor = (name, key) => {
     const directory = path.join(root, name);
     fs.mkdirSync(directory);
@@ -284,7 +284,7 @@ test(
     // Given a stand-in Chrome that records its arguments and, unless given --no-sandbox, fails as
     // Chrome does in a container without user namespaces, with a stack trace longer than the kept tail.
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-sandbox-")));
-    context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
     const chrome = path.join(root, "chrome");
     fs.writeFileSync(
       chrome,

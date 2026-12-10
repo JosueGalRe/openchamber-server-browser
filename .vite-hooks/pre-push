@@ -1,0 +1,3 @@
+# Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+# Every test, before anything leaves this clone.
+vp test

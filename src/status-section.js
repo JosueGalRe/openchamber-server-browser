@@ -4,7 +4,7 @@ import { spawn as spawnProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import { runCommand } from "./dev-servers.js";
-import { formatNumber } from "./i18n.ts";
+import { formatNumber } from "./shared/i18n.ts";
 import { t } from "./messages.ts";
 import { PhraseError } from "./phrase.js";
 

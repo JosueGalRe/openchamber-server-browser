@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { InspectorError } from "../src/inspector.js";
 import { PhraseError } from "../src/phrase.js";
 import { createService } from "../src/service.js";
@@ -141,7 +141,8 @@ const startFixture = async (runtime = createRuntime()) => {
 
 test("requires the bearer token on every service endpoint", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
+  /** @type {[string, RequestInit][]} */
   const requests = [
     ["/health", { method: "GET" }],
     ["/browser-control", { method: "POST", body: "{}" }],
@@ -167,7 +168,7 @@ test("requires the bearer token on every service endpoint", async (context) => {
 
 test("answers the Work Status section and closes the browser its button names", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const status = `${fixture.origin}/status?directory=%2Frepo&locale=en`;
   const post = (body) =>
     fetch(status, { method: "POST", headers: authorization, body: JSON.stringify(body) });
@@ -210,7 +211,7 @@ test("answers the Work Status section and closes the browser its button names", 
 
 test("closes the browser of a chat that was archived or deleted, and only that one", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const event = (type, id) =>
     fetch(`${fixture.origin}/session-events`, {
       method: "POST",
@@ -251,7 +252,7 @@ test("closes the browser of a chat that was archived or deleted, and only that o
 
 test("answers the page's dialog from the dock, an empty prompt answer included", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (body) =>
     fetch(`${fixture.origin}/browser/dialog`, {
       method: "POST",
@@ -275,7 +276,7 @@ test("answers the page's dialog from the dock, an empty prompt answer included",
 
 test("starts and checks the handback wait over the waits wire", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -304,7 +305,7 @@ test("starts and checks the handback wait over the waits wire", async (context) 
 
 test("dispatches SDK browser and surface protocol requests", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   const health = await fetch(`${fixture.origin}/health`, { headers: authorization });
   const browser = await fetch(`${fixture.origin}/browser-control`, {
@@ -360,7 +361,7 @@ test("dispatches SDK browser and surface protocol requests", async (context) => 
 test("passes browser.select and browser.close to the runtime", async (context) => {
   // Given a running service.
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const request = (action, parameters) =>
     fetch(`${fixture.origin}/browser-control`, {
       method: "POST",
@@ -390,7 +391,7 @@ test("passes browser.select and browser.close to the runtime", async (context) =
 test("serves dock state and serializes scope and navigation commands", async (context) => {
   // Given a running service with one browser scope.
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   // When the dock reads state, selects the scope, and navigates history.
   const state = await fetch(`${fixture.origin}/browser/state`, { headers: authorization });
@@ -433,7 +434,7 @@ test("serves dock state and serializes scope and navigation commands", async (co
 test("adds a scheme to typed dock addresses", async (context) => {
   // Given a running service.
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   // When the dock navigates to addresses typed with and without a scheme.
   for (const url of [
@@ -466,7 +467,7 @@ test("adds a scheme to typed dock addresses", async (context) => {
 test("rejects malformed dock requests before invoking the manager", async (context) => {
   // Given a running service.
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   // When dock commands omit their required string, then the service refuses both.
   const responses = await Promise.all([
@@ -490,7 +491,7 @@ test("rejects malformed dock requests before invoking the manager", async (conte
 
 test("rejects malformed protocol bodies before invoking the runtime", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   const responses = await Promise.all([
     fetch(`${fixture.origin}/browser-control`, {
@@ -554,7 +555,7 @@ test("aborts a bounded frame wait when the service closes", async () => {
 
 test("dock reload and stop require a generation and invoke their operations", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const invalid = await fetch(`${fixture.origin}/browser/reload`, {
     method: "POST",
     headers: authorization,
@@ -582,7 +583,7 @@ test("dock reload and stop require a generation and invoke their operations", as
 test("native select compatibility route parses a boolean and uses dock generation", async (context) => {
   // Given a running service and the selected browser generation.
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   // When invalid and valid compatibility requests arrive.
   const invalid = await fetch(`${fixture.origin}/browser/select-compatibility`, {
@@ -604,7 +605,7 @@ test("native select compatibility route parses a boolean and uses dock generatio
 
 test("DevTools route parses a boolean and uses dock generation", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   const invalid = await fetch(`${fixture.origin}/browser/devtools`, {
     method: "POST",
@@ -626,7 +627,7 @@ test("answers no content when nothing was copied so the viewer keeps its clipboa
   const runtime = createRuntime();
   runtime.surfaceClipboard = async () => "";
   const fixture = await startFixture(runtime);
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
 
   const clipboard = await fetch(`${fixture.origin}/surface/clipboard`, { headers: authorization });
 
@@ -636,7 +637,7 @@ test("answers no content when nothing was copied so the viewer keeps its clipboa
 
 test("dock tab routes validate their fields and reach the manager", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -662,7 +663,7 @@ test("dock tab routes validate their fields and reach the manager", async (conte
 
 test("types the dock's text and keys into the page and refuses events with a position", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (body) =>
     fetch(`${fixture.origin}/browser/type`, {
       method: "POST",
@@ -689,7 +690,7 @@ test("types the dock's text and keys into the page and refuses events with a pos
 
 test("validates viewer ratio and viewport requests at the service boundary", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -728,7 +729,7 @@ test("validates viewer ratio and viewport requests at the service boundary", asy
 
 test("accepts the host theme for the page menu and rejects an unknown mode", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -757,7 +758,7 @@ test("speaks the request's language to the dock and the inspector, and English t
     throw new PhraseError("error.scopeLimit", { max: 4 });
   };
   const fixture = await startFixture(runtime);
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -795,7 +796,7 @@ test("speaks the request's language to the dock and the inspector, and English t
 
 test("opens a chat scope for the dock only with a complete, bounded context", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -823,7 +824,7 @@ test("opens a chat scope for the dock only with a complete, bounded context", as
 
 test("routes inspector calls with validated identities and reports failures as codes", async (context) => {
   const fixture = await startFixture();
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const post = (path, body) =>
     fetch(`${fixture.origin}${path}`, {
       method: "POST",
@@ -874,7 +875,7 @@ test("hands the host's viewer headers to dock commands, input, and control notic
     seen.push(["control", controller, viewer]);
   };
   const fixture = await startFixture(runtime);
-  context.after(() => fixture.service.close());
+  context.onTestFinished(() => fixture.service.close());
   const fromViewer = (headers) => ({
     ...authorization,
     "x-surface-viewer": "viewer-a",

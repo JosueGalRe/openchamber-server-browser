@@ -37,7 +37,7 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
     runtime ??
     createBrowserManager({
       createRuntime: () => createBrowserRuntime({ ...config, devServers }),
-      ...(marks ? { onSessionsChanged: marks.sync } : {}),
+      ...(marks ? { onSessionsChanged: (sessionIds) => marks.sync(sessionIds) } : {}),
       ...(config.idleMinutes ? { idleMs: config.idleMinutes * 60_000 } : {}),
       ...(config.maxScopes ? { maxScopes: config.maxScopes } : {}),
     });
@@ -52,14 +52,14 @@ export const startService = async ({ env = process.env, configPath, runtime } = 
 
 // Windows paths differ in case (`c:` and `C:`) and in 8.3 short names, so the
 // two sides are compared by their real paths, and case-blind there.
+const real = (value) => {
+  try {
+    return fs.realpathSync.native(value);
+  } catch {
+    return path.resolve(value);
+  }
+};
 const samePath = (left, right) => {
-  const real = (value) => {
-    try {
-      return fs.realpathSync.native(value);
-    } catch {
-      return path.resolve(value);
-    }
-  };
   const [a, b] = [real(left), real(right)];
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 };

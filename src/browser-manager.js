@@ -18,6 +18,13 @@ const knownScope = (context) =>
   typeof context.sessionId === "string" &&
   context.sessionId.length > 0;
 
+// The page runs no script while its dialog is open, so a request that needs
+// it would outlive OpenChamber's request timeout, which restarts the service.
+const requireNoDialog = (entry, error = new PhraseError("error.dialogOpen")) => {
+  if (entry.runtime.dialog) throw error;
+  return entry;
+};
+
 export const createBrowserManager = ({
   createRuntime,
   maxScopes = DEFAULT_MAX_SCOPES,
@@ -230,13 +237,6 @@ export const createBrowserManager = ({
     if (expectedGeneration !== viewGeneration) {
       throw new PhraseError("error.viewChanged");
     }
-  };
-
-  // The page runs no script while its dialog is open, so a request that needs
-  // it would outlive OpenChamber's request timeout, which restarts the service.
-  const requireNoDialog = (entry, error = new PhraseError("error.dialogOpen")) => {
-    if (entry.runtime.dialog) throw error;
-    return entry;
   };
 
   const dockCommand = (name, parameters, expectedGeneration, access) =>

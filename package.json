@@ -7,24 +7,31 @@
   "repository": "github:JosueGalRe/openchamber-server-browser",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc -p .",
-    "test": "node --test test/*.test.js",
+    "prepare": "vp config --no-agent",
+    "build": "vp build",
+    "test": "vp test",
     "start": "node service/main.js",
-    "check": "node --check service/main.js",
-    "package": "node scripts/package.mjs"
+    "check:install": "openchamber-guest-check .",
+    "package": "node scripts/package.mjs",
+    "ready": "vp check && vp build && node --check service/main.js && pnpm check:install && vp test"
   },
   "dependencies": {
-    "@openchamber/sdk": "2.8.2",
+    "@solidjs/web": "2.0.5",
+    "solid-js": "2.0.5",
     "ws": "8.18.3"
   },
   "devDependencies": {
-    "esbuild": "0.28.0",
-    "typescript": "7.0.2"
+    "@openchamber/sdk": "2.9.2-canary.20261209.52",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@types/node": "26.6.11",
+    "happy-dom": "21.0.4",
+    "typescript": "7.0.2",
+    "vite-plus": "1.10.0"
   },
   "engines": {
     "node": ">=22"
   },
+  "packageManager": "pnpm@12.28.0",
   "openchamber": {
     "apiVersion": 1,
     "engines": {

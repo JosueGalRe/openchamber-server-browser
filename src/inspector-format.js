@@ -27,14 +27,16 @@ export const redactUrl = (value, maxChars = 2048) => {
       return `${url.protocol}[redacted]`.slice(0, maxChars);
     url.username = "";
     url.password = "";
-    for (const key of [...url.searchParams.keys()]) {
+    // A copy: set() rewrites the list it would iterate.
+    for (const key of Array.from(url.searchParams.keys())) {
       if (sensitiveName(key)) url.searchParams.set(key, REDACTED);
     }
     if (url.hash.includes("=")) {
       const hash = url.hash.slice(1);
       const queryStart = hash.indexOf("?") + 1;
       const params = new URLSearchParams(hash.slice(queryStart));
-      for (const key of [...params.keys()]) if (sensitiveName(key)) params.set(key, REDACTED);
+      for (const key of Array.from(params.keys()))
+        if (sensitiveName(key)) params.set(key, REDACTED);
       url.hash = hash.slice(0, queryStart) + params.toString();
     }
     const result = absolute

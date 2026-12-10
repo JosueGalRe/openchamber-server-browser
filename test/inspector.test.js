@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { InspectorError, createInspector } from "../src/inspector.js";
 import { formatHeaders, normalizeBody, redactUrl } from "../src/inspector-format.js";
 

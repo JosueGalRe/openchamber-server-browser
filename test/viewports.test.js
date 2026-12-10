@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { cssSize, fitPanel, viewerScale, viewportSummary } from "../src/viewports.js";
 
 test("renders at a whole pixel ratio from 1 to 3, as Chrome emulates no other", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { guestStatusViewSchema } from "@openchamber/sdk/schemas";
 import { createMemoryReader, createStatusSection, statusView } from "../src/status-section.js";
 

@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm } from "node:fs/promises";
-await import("./build.mjs");
+execFileSync("pnpm", ["exec", "vp", "build"], { stdio: "inherit" });
 // Refuses what OpenChamber would refuse at install: the manifest, unbuilt pages, an unbundled service.
-execFileSync("bunx", ["openchamber-guest-check"], { stdio: "inherit" });
+execFileSync("pnpm", ["exec", "openchamber-guest-check", "."], { stdio: "inherit" });
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
 await mkdir("artifacts", { recursive: true });
 const output = `artifacts/openchamber-server-browser-${version}.zip`;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
 import { EventEmitter } from "node:events";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import {
   createDevServerScanner,
   devServerGrants,
@@ -49,7 +49,7 @@ test("parses lsof and proc listener tables into loopback listeners", () => {
 test("excludes this service with everything it started, the host, and the host's own children", () => {
   const excluded = excludedProcesses(parents, { selfPid: 300, hostPid: 100 });
   assert.deepEqual(
-    [...excluded].sort((left, right) => left - right),
+    [...excluded].toSorted((left, right) => left - right),
     [100, 200, 300, 310, 311, 400],
   );
   assert.equal(excluded.has(500), false);
@@ -143,7 +143,7 @@ test(
     // Given a listener in this process, and a server detached like one started from a terminal.
     const own = http.createServer();
     await new Promise((resolve) => own.listen(0, "127.0.0.1", resolve));
-    context.after(() => new Promise((resolve) => own.close(resolve)));
+    context.onTestFinished(() => new Promise((resolve) => own.close(resolve)));
     const launcher = spawn(
       "sh",
       [
@@ -157,7 +157,7 @@ test(
     const [port, pid] = await new Promise((resolve) =>
       launcher.stdout.once("data", (chunk) => resolve(String(chunk).trim().split(" ").map(Number))),
     );
-    context.after(() => process.kill(pid));
+    context.onTestFinished(() => process.kill(pid));
     if (launcher.exitCode === null) await new Promise((resolve) => launcher.once("exit", resolve));
 
     // When the scanner looks at the machine, then only the detached server is granted.

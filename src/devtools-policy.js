@@ -209,7 +209,7 @@ export const createDevToolsPolicy = ({ browserContextId, targetId }) => {
       return reject();
     if (!contextAllowed(message.params)) return reject();
     if (CONTEXT_BOUND_METHODS.has(message.method)) {
-      message.params = { ...(message.params ?? {}), browserContextId };
+      message.params = { ...message.params, browserContextId };
     }
 
     const domain = message.method.split(".", 1)[0];

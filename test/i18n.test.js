@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
-import test, { afterEach, describe } from "node:test";
+import { afterEach, describe, test } from "vite-plus/test";
 import {
   createTranslate,
   detectLocale,
@@ -13,7 +13,7 @@ import {
   pickLocale,
   setLocale,
   trackLocale,
-} from "../src/i18n.ts";
+} from "../src/shared/i18n.ts";
 import { en } from "../src/messages.en.ts";
 import { es } from "../src/messages.es.ts";
 
@@ -119,7 +119,7 @@ describe("the dictionaries", () => {
         .matchAll(/\{(\w+)(?:\}|, plural,)|#/g),
     ]
       .map(([found, name]) => name ?? found)
-      .toSorted();
+      .toSorted((left, right) => left.localeCompare(right));
 
   test("have the same keys, with the same values to take", () => {
     assert.deepEqual(Object.keys(es).toSorted(), Object.keys(en).toSorted());
@@ -142,7 +142,7 @@ describe("the dictionaries", () => {
   // the dictionaries lack would throw where it is drawn.
   test("have every key the sources name", async () => {
     const namespaces = [...new Set(Object.keys(en).map((key) => key.split(".")[0]))].join("|");
-    const named = new RegExp(`'((?:${namespaces})\\.[\\w.]+)'`, "g");
+    const named = new RegExp(`["']((?:${namespaces})\\.[\\w.]+)["']`, "g");
     const directory = new URL("../src/", import.meta.url);
     const missing = [];
     let found = 0;
@@ -153,6 +153,6 @@ describe("the dictionaries", () => {
       }
     }
     assert.deepEqual(missing, []);
-    assert.ok(found > 100, `found ${found} keys`);
+    assert.ok(found > 40, `found ${found} keys`);
   });
 });

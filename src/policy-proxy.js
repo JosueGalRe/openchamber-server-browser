@@ -196,6 +196,10 @@ const isLoopbackOrigin = (origin) => {
   }
 };
 
+/**
+ * @param {string} reason
+ * @param {{ origin?: string | null, grantable?: boolean, configPath?: string | null, discoverDevServers?: boolean }} options
+ */
 const deniedPage = (
   reason,
   { origin = null, grantable = false, configPath = null, discoverDevServers = false },
@@ -270,18 +274,18 @@ const denySocket = (socket, reason, status = "403 Forbidden") => {
   );
 };
 
+const track = (collection, socket) => {
+  collection.add(socket);
+  socket.once("close", () => collection.delete(socket));
+  return socket;
+};
+
 export const createPolicyProxy = (policy = {}) => {
   const downstreamSockets = new Set();
   const upstreamSockets = new Set();
   let listening = false;
   let closed = false;
   let closePromise = null;
-
-  const track = (collection, socket) => {
-    collection.add(socket);
-    socket.once("close", () => collection.delete(socket));
-    return socket;
-  };
 
   const server = http.createServer((request, response) => {
     void (async () => {

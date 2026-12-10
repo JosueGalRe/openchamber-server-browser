@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { createDevToolsPolicy } from "../src/devtools-policy.js";
 
 const command = (policy, method, params, extra = {}) =>

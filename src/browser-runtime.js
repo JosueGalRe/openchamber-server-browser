@@ -43,6 +43,12 @@ const createTab = (targetId, sessionId, openerId) => ({
 const isScopePage = (info, contextId) =>
   info?.type === "page" && info.browserContextId === contextId && info.subtype !== "prerender";
 
+const addProblem = (current, problem) => {
+  if (!problem.message) return;
+  current.problems.push(problem);
+  if (current.problems.length > 50) current.problems.shift();
+};
+
 export const createBrowserRuntime = ({
   chromePath = null,
   extensions = [],
@@ -194,12 +200,6 @@ export const createBrowserRuntime = ({
     },
   };
 
-  const addProblem = (current, problem) => {
-    if (!problem.message) return;
-    current.problems.push(problem);
-    if (current.problems.length > 50) current.problems.shift();
-  };
-
   const pageOf = (current) => ({
     cdp,
     contextId,
@@ -231,6 +231,7 @@ export const createBrowserRuntime = ({
           if (typeof entries[index]?.url === "string" && entries[index].url)
             current.url = entries[index].url;
         } catch {}
+        // oxlint-disable-next-line no-unmodified-loop-condition -- close() sets it while the loop awaits.
       } while (current.navigationStale && !closed && tabs.get(current.targetId) === current);
     })().finally(() => {
       current.navigationRefresh = null;
@@ -808,12 +809,12 @@ export const createBrowserRuntime = ({
 
   // Text copied in the shared browser, for the dock to put on the viewer's clipboard.
   let copyRequest = null;
-  const offerCopy = (text, { devtools = false } = {}) => {
+  const offerCopy = (text, { devtools: fromDevTools = false } = {}) => {
     copyRequest = {
       id: crypto.randomUUID(),
       text: text.length > GUEST_CLIPBOARD_TEXT_MAX ? null : text,
       at: Date.now(),
-      devtools,
+      devtools: fromDevTools,
     };
   };
   const contextMenu = createContextMenu({

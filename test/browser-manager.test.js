@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { createBrowserManager } from "../src/browser-manager.js";
 
 const context = (directory, sessionId) => ({ directory, sessionId });
@@ -198,14 +198,14 @@ test("serializes dock navigation and rejects it while any viewer owns control", 
     undefined,
     context("/repo", "ses_one"),
   );
-  manager.surfaceControl("user");
+  await manager.surfaceControl("user");
 
   // When the dock tries to navigate, then it cannot bypass that lease.
   await assert.rejects(manager.navigate("https://blocked.test"), /surface is idle/i);
   assert.equal(runtimes.get("ses_one").url, "https://one.test");
 
   // When control is released, then the same dock action succeeds.
-  manager.surfaceControl("none");
+  await manager.surfaceControl("none");
   await manager.navigate("https://allowed.test", manager.state().generation);
   assert.equal(runtimes.get("ses_one").url, "https://allowed.test");
 });
@@ -706,7 +706,7 @@ test("guards tab commands and treats a tab switch in the visible scope as a view
   await assert.rejects(manager.newTab(generation), /view changed/i);
 
   // When a viewer holds control, then tab commands wait for the surface to be idle.
-  manager.surfaceControl("user");
+  await manager.surfaceControl("user");
   await assert.rejects(manager.newTab(manager.state().generation), /idle/i);
 });
 
@@ -901,7 +901,7 @@ test("opens the viewed chat's browser from the dock without waiting for an agent
     manager.openScope({ directory: "/repo", sessionId: "" }, manager.state().generation),
     /project and chat context/i,
   );
-  manager.surfaceControl("user");
+  await manager.surfaceControl("user");
   await assert.rejects(
     manager.openScope(context("/repo", "ses_three"), manager.state().generation),
     /idle/i,

@@ -1,4 +1,4 @@
-// i18n v1 — keep identical across the extensions: change it in all nine or in none.
+// i18n v1. Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
 // English and Spanish: the locale, `t` over an extension's dictionaries (`en` the source,
 // `es` typed after it), and Intl's formats. No framework: one binds `onLocaleChange`/`trackLocale`.
 

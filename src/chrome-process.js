@@ -321,6 +321,12 @@ export const removeAbandonedProfiles = async ({
   return removed;
 };
 
+const waitForExit = (processToWait) => {
+  if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null)
+    return Promise.resolve();
+  return new Promise((resolve) => processToWait.once("exit", resolve));
+};
+
 export const createChromeProcess = ({
   chromePath = null,
   extensions = [],
@@ -351,12 +357,6 @@ export const createChromeProcess = ({
     try {
       child.kill("SIGKILL");
     } catch {}
-  };
-
-  const waitForExit = (processToWait) => {
-    if (!processToWait || processToWait.exitCode !== null || processToWait.signalCode !== null)
-      return Promise.resolve();
-    return new Promise((resolve) => processToWait.once("exit", resolve));
   };
 
   const launch = async () => {

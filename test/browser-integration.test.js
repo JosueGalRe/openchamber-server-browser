@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { WebSocket } from "ws";
 import { createBrowserManager } from "../src/browser-manager.js";
 import { createBrowserRuntime } from "../src/browser-runtime.js";
@@ -300,9 +300,9 @@ test(
   { skip: chromePath ? false : "Chrome is unavailable" },
   async (context) => {
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
 
     const opened = await runtime.perform("browser.open", {
       url: `${web.origin}/`,
@@ -377,9 +377,9 @@ test(
   { skip: chromePath ? false : "Chrome is unavailable" },
   async (context) => {
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/trusted` });
 
     const clicked = await runtime.perform("browser.click", { selector: "#surface" });
@@ -402,9 +402,9 @@ test(
   { skip: chromePath ? false : "Chrome is unavailable" },
   async (context) => {
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/dialogs`, viewport: "desktop" });
     const output = async () =>
       (await runtime.perform("browser.snapshot", { selector: "#output" })).text.trim();
@@ -513,7 +513,7 @@ test(
     const folder = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-extension-")),
     );
-    context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    context.onTestFinished(() => fs.rmSync(folder, { recursive: true, force: true }));
     fs.writeFileSync(
       path.join(folder, "manifest.json"),
       JSON.stringify({
@@ -551,13 +551,13 @@ test(
       response.end(html('<script src="/blocked.js"></script>', "Extension"));
     });
     const origin = `http://127.0.0.1:${await listen(server)}`;
-    context.after(() => close(server));
+    context.onTestFinished(() => close(server));
     const runtime = createBrowserRuntime({
       chromePath,
       extensions: [path.join(folder, "missing"), folder],
       allowedOrigins: [origin],
     });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
 
     // When the browser starts and the extension's worker is up, and the page opens.
     const page = await runtime.ensurePage();
@@ -588,9 +588,9 @@ test(
   async (context) => {
     // Given a page that shows the headers its request came with.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
 
     // When the browser opens it.
     await runtime.perform("browser.open", { url: `${web.origin}/headers` });
@@ -640,11 +640,11 @@ test(
   async (context) => {
     // Given a chat's browser on a page.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const manager = createBrowserManager({
       createRuntime: () => createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] }),
     });
-    context.after(() => manager.close());
+    context.onTestFinished(() => manager.close());
     await manager.perform("browser.open", { url: `${web.origin}/form` }, undefined, {
       directory: "/repo",
       sessionId: "ses_status",
@@ -678,9 +678,9 @@ test(
   async (context) => {
     // Given a page stuck in an endless loop, with native select styles that a graceful close would try to undo there.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/hang` });
     await runtime.setNativeSelectCompatibility(true);
     const page = await runtime.ensurePage();
@@ -703,9 +703,9 @@ test(
   { skip: chromePath ? false : "Chrome is unavailable" },
   async (context) => {
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/#section` });
     await runtime.perform("browser.type", {
       selector: "#name",
@@ -732,9 +732,9 @@ test(
   async (context) => {
     // Given a CSP-protected page with native, listbox, and custom dropdown controls.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/selects` });
     await runtime.perform("browser.type", { selector: "#name", value: "Preserved", submit: false });
     const page = await runtime.ensurePage();
@@ -786,9 +786,9 @@ test(
   async (context) => {
     // Given a page with a textarea and a single-field form.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/keys` });
     const page = await runtime.ensurePage();
     const evaluate = async (expression) =>
@@ -875,9 +875,9 @@ test(
   async (context) => {
     // Given a page with a password field, an open shadow root, and a same-origin frame.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/copy` });
     const page = await runtime.ensurePage();
     const select = (expression) =>
@@ -903,9 +903,9 @@ test(
   async (context) => {
     // Given a page with a heading.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/next` });
 
     // When the viewer moves with the button held, as hosts report moves, then the text is selected.
@@ -937,7 +937,7 @@ test(
   async (context) => {
     // Given a chat whose scope runs a real Chrome.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtimes = [];
     const manager = createBrowserManager({
       createRuntime: () => {
@@ -946,7 +946,7 @@ test(
         return runtime;
       },
     });
-    context.after(() => manager.close());
+    context.onTestFinished(() => manager.close());
     const chat = { directory: "/repo", sessionId: "ses_crash" };
     await manager.perform("browser.open", { url: `${web.origin}/` }, undefined, chat);
     const page = await runtimes[0].ensurePage();
@@ -978,9 +978,9 @@ test(
   async (context) => {
     // Given a page whose title changes when the user clicks it.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/title` });
 
     // When the user clicks it, then the title follows the page rather than the last agent action.
@@ -1014,9 +1014,9 @@ test(
   async (context) => {
     // Given a page with a target=_blank link and a window.open button.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/tabs` });
     const opener = runtime.tabs[0].id;
     const click = (x, y) =>
@@ -1060,9 +1060,9 @@ test(
   async (context) => {
     // Given a new browser, whose first page loads in the blank tab the viewer sees.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     const first = await runtime.perform("browser.open", { url: `${web.origin}/next` });
     const shown = first.tabId;
     assert.deepEqual(
@@ -1146,9 +1146,9 @@ test(
   async (context) => {
     // Given the agent's first page, a tab the viewer opened and navigated, and the agent's background tab.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     const first = await runtime.perform("browser.open", { url: `${web.origin}/next` });
     await runtime.command("tab-new");
     await runtime.command("navigate", { url: `${web.origin}/title` });
@@ -1192,9 +1192,9 @@ test(
   async (context) => {
     // Given a page with a native select inside a dialog, a multiple select, a long select, and a custom control.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/form` });
     const page = await runtime.ensurePage();
     const evaluate = async (expression) =>
@@ -1266,9 +1266,9 @@ test(
   async (context) => {
     // Given an app that replaces its splash after a lazy fetch, and a page that never stops ticking.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
 
     // When the agent opens the app, then the answer waits for it and a snapshot right after shows it.
     const app = await runtime.perform("browser.open", { url: `${web.origin}/splash` });
@@ -1292,9 +1292,9 @@ test(
   async (context) => {
     // Given a scope with no page yet, like one opened from the dock for a chat.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
 
     // When the viewer asks for a frame first and the page then loads, then frames arrive.
     const frame = runtime.surfaceFrame({ after: 0, wait: 10_000 });
@@ -1309,7 +1309,7 @@ test(
   async (context) => {
     // Given a visible scope in a panel measured at twice the CSS pixel density.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtimes = [];
     const manager = createBrowserManager({
       createRuntime: () => {
@@ -1318,7 +1318,7 @@ test(
         return runtime;
       },
     });
-    context.after(() => manager.close());
+    context.onTestFinished(() => manager.close());
     await manager.setDevicePixelRatio(2);
     await assert.rejects(manager.surfaceResize({ width: 1400, height: 1000 }), /no browser scope/i);
     await manager.perform("browser.open", { url: `${web.origin}/` }, undefined, {
@@ -1373,14 +1373,14 @@ test(
   async (context) => {
     // Given a page with history, a plain area, and an element with its own menu.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     // Viewer input goes through the manager, as the service sends it.
     let runtime;
     const manager = createBrowserManager({
       createRuntime: () =>
         (runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] })),
     });
-    context.after(() => manager.close());
+    context.onTestFinished(() => manager.close());
     const chat = { directory: "/repo", sessionId: "ses_menu" };
     const first = await manager.perform(
       "browser.open",
@@ -1463,9 +1463,9 @@ test(
   async (context) => {
     // Given a capture on a page that logs and posts when clicked.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/inspect` });
     const { captureId } = await runtime.inspectorStart();
 
@@ -1542,9 +1542,9 @@ test(
   async (context) => {
     // Given a page at a fixed mobile size in a wider panel on a 2x display.
     const web = await startWebFixture();
-    context.after(() => close(web.server));
+    context.onTestFinished(() => close(web.server));
     const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
-    context.after(() => runtime.close());
+    context.onTestFinished(() => runtime.close());
     await runtime.perform("browser.open", { url: `${web.origin}/`, viewport: "mobile" });
     await runtime.surfaceResize({ width: 1000, height: 700, scale: 2 });
     const page = await runtime.ensurePage();
@@ -1579,7 +1579,7 @@ test(
     assert.notEqual(frontend.targetId, page.targetId);
     const frontendInfo = async () =>
       (await page.cdp.send("Target.getTargetInfo", { targetId: frontend.targetId })).targetInfo;
-    await waitFor(async () => /^DevTools - /.test((await frontendInfo()).title), 15_000);
+    await waitFor(async () => (await frontendInfo()).title.startsWith("DevTools - "), 15_000);
     const devtoolsFrame = await runtime.surfaceFrame({ after: pageFrame.sequence, wait: 10_000 });
     assert.deepEqual([devtoolsFrame.width, devtoolsFrame.height], [2000, 1400]);
     assert.deepEqual(jpegSize(devtoolsFrame.bytes), [2000, 1400]);
@@ -1603,10 +1603,10 @@ test(
     );
 
     // When the viewer right-clicks an element, then DevTools draw their own menu, which headless Chrome would not.
-    const findInFrontend = (test) => `(() => {
+    const findInFrontend = (matches) => `(() => {
     const walk = (root) => {
       for (const element of root.querySelectorAll('*')) {
-        if (${test}) return element;
+        if (${matches}) return element;
         const found = element.shadowRoot && walk(element.shadowRoot);
         if (found) return found;
       }
@@ -1660,7 +1660,7 @@ test(
     const relayUrl = `ws://${new URL((await frontendInfo()).url).searchParams.get("ws")}`;
     await assert.rejects(openSocket(relayUrl), /401/);
     const client = await openSocket(relayUrl, { origin: "devtools://devtools" });
-    context.after(() => client.terminate());
+    context.onTestFinished(() => client.terminate());
     const replies = new Map();
     client.on("message", (data) => {
       const message = JSON.parse(data.toString());
@@ -1702,7 +1702,7 @@ test(
       if (event.method === "Target.targetDestroyed" && event.params.targetId === stray.id)
         stray.destroyed.resolve();
     });
-    context.after(stopWatching);
+    context.onTestFinished(stopWatching);
     await frontend.cdp.sendSession(frontend.sessionId, "Runtime.evaluate", {
       expression: 'void window.open("about:blank")',
       userGesture: true,

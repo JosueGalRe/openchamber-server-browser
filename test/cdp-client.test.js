@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import net from "node:net";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { connectCdp } from "../src/cdp-client.js";
 
 const listen = (server) =>
@@ -16,7 +16,7 @@ test("bounds a WebSocket peer that accepts TCP without completing the handshake"
     socket.once("close", () => sockets.delete(socket));
   });
   const port = await listen(server);
-  context.after(() => {
+  context.onTestFinished(() => {
     for (const socket of sockets) socket.destroy();
     server.close();
   });

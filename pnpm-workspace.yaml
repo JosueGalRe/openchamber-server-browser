@@ -1,0 +1,48 @@
+# Synced from openchamber-extension-base (`pnpm sync`): change it there, never here.
+
+# The SDK's canaries and releases are adopted as soon as they ship, younger
+# than the release-age minimum. The versioned lines are pnpm's, written when
+# a stack version came out less than a day before it was adopted; drop them
+# once that version is older.
+minimumReleaseAgeExclude:
+  - "@openchamber/sdk"
+  - "@voidzero-dev/vite-plus-core@8.4.2000"
+  - "@voidzero-dev/vite-plus-darwin-arm64@1.10.0"
+  - "@voidzero-dev/vite-plus-darwin-x64@1.10.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.10.0"
+  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.10.0"
+  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.10.0"
+  - "@voidzero-dev/vite-plus-linux-x64-musl@1.10.0"
+  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.10.0"
+  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.10.0"
+  - vite-plus@1.10.0
+
+# Vite+ brings its own Vite and Vitest: every package that needs them gets
+# those copies, the versions vite-plus itself pins, and any package that
+# peers on Vite takes Vite+'s.
+overrides:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vitest: 5.1.2
+  "vite:peer": "*"
+
+# The agent skills the stack's packages ship, approved for every version and
+# linked into .claude/skills, where OpenCode and Claude Code both find them:
+# Solid's (Solid 2, its cheatsheet, reactivity diagnostics, server components)
+# and TanStack's highlight and markdown, for the extensions that use them. A
+# rule for a package a repository lacks does nothing, and `unused: ignore`
+# keeps pnpm from warning about it. The links stay out of git (.claude/.gitignore).
+permissions:
+  unused: ignore
+  rules:
+    solid-js:
+      skills: true
+    "@solidjs/web":
+      skills: true
+    "@tanstack/highlight":
+      skills: true
+    "@tanstack/markdown":
+      skills: true
+
+skills:
+  dirs:
+    - .claude/skills

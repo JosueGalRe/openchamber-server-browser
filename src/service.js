@@ -33,7 +33,7 @@ import {
 } from "@openchamber/sdk";
 import { readMenuTheme } from "./context-menu.js";
 import { checkHandbackWait, startHandbackWait } from "./handback-wait.js";
-import { pickLocale } from "./i18n.ts";
+import { pickLocale } from "./shared/i18n.ts";
 import { InspectorError } from "./inspector.js";
 import { t } from "./messages.ts";
 import { PhraseError } from "./phrase.js";
@@ -167,8 +167,8 @@ const INSPECTOR_STATUS = Object.freeze({
 });
 
 const identityProperty = (value, name) => {
-  const text = stringProperty(value, name);
-  return text && text.length <= 128 ? text : null;
+  const found = stringProperty(value, name);
+  return found && found.length <= 128 ? found : null;
 };
 
 // The host sets these on requests from a window with a live viewer: which
