@@ -51,7 +51,7 @@ For an internal domain with many hosts, such as a company's intranet behind a VP
 }
 ```
 
-- A domain covers itself and every name under it: `corp.example` covers `sap.dev.corp.example`, not `notcorp.example`.
+- A domain covers itself and every name under it: `corp.example` covers `sap.dev.corp.example`, not `notcorp.example`. A Unicode domain such as `bücher.example` may be written as it reads or in its `xn--` form.
 - It matches the name the page asked for, like `allowedOrigins`, so a name outside the domain that resolves to the same address stays blocked.
 - Ports are required, and `"1-65535"` allows every port. It applies to HTTP, HTTPS, and WebSocket traffic.
 - It never grants a loopback address. List loopback servers in `allowedOrigins`.

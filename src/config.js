@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { domainToASCII, fileURLToPath } from "node:url";
 import { parseBasicAuthEntry } from "./basic-auth.js";
 import { isPrivateAddress } from "./policy-proxy.js";
 
@@ -83,8 +83,9 @@ const parseAllowedDomain = (value, index) => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${label} must be an object with domain and ports`);
   }
+  // Chrome asks for a Unicode name in its xn-- form; domainToASCII gives "" for what it can't convert.
   const domain =
-    typeof value.domain === "string" ? value.domain.trim().toLowerCase().replace(/\.$/, "") : "";
+    typeof value.domain === "string" ? domainToASCII(value.domain.trim()).replace(/\.$/, "") : "";
   if (!DOMAIN_PATTERN.test(domain) || net.isIP(domain)) {
     throw new Error(
       `${label}.domain must be a DNS name with at least two labels, such as intranet.example`,

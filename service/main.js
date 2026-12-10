@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { domainToASCII, fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import os from "node:os";
@@ -8423,7 +8423,7 @@ var DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z
 var parseAllowedDomain = (value, index) => {
 	const label = `config.allowedDomains[${index}]`;
 	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object with domain and ports`);
-	const domain = typeof value.domain === "string" ? value.domain.trim().toLowerCase().replace(/\.$/, "") : "";
+	const domain = typeof value.domain === "string" ? domainToASCII(value.domain.trim()).replace(/\.$/, "") : "";
 	if (!DOMAIN_PATTERN.test(domain) || net.isIP(domain)) throw new Error(`${label}.domain must be a DNS name with at least two labels, such as intranet.example`);
 	return Object.freeze({
 		domain,

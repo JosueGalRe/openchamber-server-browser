@@ -58,3 +58,22 @@ test("a domain grant allows the domain and names under it on its ports, and noth
   );
   assert.equal((await check("https://other.test/")).allowed, false);
 });
+
+test("a Unicode domain is kept in its xn-- form, which Chrome asks for, and one that cannot convert is refused", async () => {
+  const { allowedDomains } = parseConfig({
+    allowedDomains: [{ domain: "Bücher.Example.", ports: [443] }],
+  });
+  assert.equal(allowedDomains[0].domain, "xn--bcher-kva.example");
+  const lookup = async () => [{ address: "10.1.2.3", family: 4 }];
+  const grants = domainGrants(allowedDomains);
+  for (const url of ["https://bücher.example/", "https://shop.xn--bcher-kva.example/"]) {
+    assert.equal((await classifyProxyTarget(url, { grants, lookup })).allowed, true, url);
+  }
+  for (const domain of ["bü%cher.example", "bücher .example"]) {
+    assert.throws(
+      () => parseConfig({ allowedDomains: [{ domain, ports: [443] }] }),
+      /DNS name/,
+      domain,
+    );
+  }
+});
