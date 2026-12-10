@@ -2284,8 +2284,9 @@ var createBrowserManager = ({ createRuntime, maxScopes = DEFAULT_MAX_SCOPES, idl
 };
 // src/page-scripts.js
 var MAX_TEXT_CHARS = 6e3;
+var MAX_ELEMENTS = 120;
 var HELPERS = `
-  var MAX_ELEMENTS = 120;
+  var MAX_ELEMENTS = ${MAX_ELEMENTS};
   var MAX_LABEL_CHARS = 80;
   var MAX_OPTION_COUNT = 32;
   var visible = function (element) {
@@ -2385,7 +2386,8 @@ var HELPERS = `
   };
 `;
 var wrapPageScript = (body) => `(() => {\n${HELPERS}\n${body}\n})()`;
-var buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
+var buildSnapshotScript = ({ selector, maxText = MAX_TEXT_CHARS, maxElements = MAX_ELEMENTS } = {}) => wrapPageScript(`
+  MAX_ELEMENTS = ${Number(maxElements)};
   var scopeSelector = ${JSON.stringify(selector ?? "")};
   var root = document;
   if (scopeSelector) {
@@ -2436,9 +2438,9 @@ var buildSnapshotScript = ({ selector } = {}) => wrapPageScript(`
     ok: true, url: String(location.href), title: String(document.title || ''),
     scope: scopeSelector || 'document', scrollY: Math.round(window.scrollY),
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
-    text: text.slice(0, ${MAX_TEXT_CHARS}), elements: elements
+    text: text.slice(0, ${Number(maxText)}), elements: elements
   };
-  if (text.length > ${MAX_TEXT_CHARS}) { result.textTruncated = true; result.textTotalChars = text.length; }
+  if (text.length > ${Number(maxText)}) { result.textTruncated = true; result.textTotalChars = text.length; }
   if (visibleTotal > elements.length) { result.elementsTruncated = true; result.interactiveElementsOnPage = visibleTotal; }
   return result;
 `);
@@ -2488,6 +2490,9 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
     }
     return { ok: true, x: x, y: y, clicked: cssPath(target), label: label(target), url: String(location.href) };
   })();
+`);
+var buildHasLabelScript = ({ text }) => wrapPageScript(`
+  return { ok: true, found: Boolean(findByText(${JSON.stringify(text ?? "")})) };
 `);
 var buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
   var selector = ${JSON.stringify(selector)};
@@ -2677,6 +2682,131 @@ var buildInspectScript = ({ selector }) => wrapPageScript(`
     inViewport: rect.bottom > 0 && rect.top < window.innerHeight, styles: styles
   };
 `);
+// src/frames.js
+var WORLD_NAME = "openchamber-agent-frames";
+var FRAME_KEY_LENGTH = 8;
+var MAX_FRAME_DEPTH = 6;
+var FRAME_SELECTOR = /^frame:([0-9A-F]{4,32})(?:\s*>>\s*([\s\S]+))?$/i;
+var frameKey = (frameId) => String(frameId).slice(0, FRAME_KEY_LENGTH).toUpperCase();
+var frameSelector = (key, selector) => selector ? `frame:${key} >> ${selector}` : `frame:${key}`;
+var parseFrameSelector = (selector) => {
+	const match = typeof selector === "string" ? FRAME_SELECTOR.exec(selector.trim()) : null;
+	return match ? {
+		key: match[1].toUpperCase(),
+		selector: (match[2] ?? "").trim()
+	} : null;
+};
+var attachedSessions = /* @__PURE__ */ new WeakMap();
+var sessionsOf = (cdp) => {
+	let sessions = attachedSessions.get(cdp);
+	if (!sessions) {
+		sessions = /* @__PURE__ */ new Map();
+		attachedSessions.set(cdp, sessions);
+	}
+	return sessions;
+};
+var attachFrameTarget = async (cdp, targetId) => {
+	const sessions = sessionsOf(cdp);
+	const known = sessions.get(targetId);
+	if (known) try {
+		await cdp.sendSession(known, "Runtime.evaluate", {
+			expression: "0",
+			returnByValue: true
+		});
+		return known;
+	} catch {
+		sessions.delete(targetId);
+	}
+	const sessionId = await cdp.attach(targetId);
+	sessions.set(targetId, sessionId);
+	return sessionId;
+};
+var walkTree = (node, visit, depth = 0) => {
+	if (!node?.frame || depth > MAX_FRAME_DEPTH) return;
+	visit(node.frame, depth);
+	for (const child of node.childFrames ?? []) walkTree(child, visit, depth + 1);
+};
+var listFrames = async (page) => {
+	const frames = [];
+	const seen = /* @__PURE__ */ new Set();
+	const addTree = async (sessionId, ownerTargetId, includeRoot) => {
+		const { frameTree } = await page.cdp.sendSession(sessionId, "Page.getFrameTree");
+		walkTree(frameTree, (frame, depth) => {
+			if (depth === 0 && !includeRoot || seen.has(frame.id)) return;
+			seen.add(frame.id);
+			frames.push({
+				id: frame.id,
+				key: frameKey(frame.id),
+				url: String(frame.url ?? ""),
+				sessionId,
+				ownerTargetId,
+				localParentId: depth === 0 ? null : frame.parentId ?? null
+			});
+		});
+	};
+	await addTree(page.sessionId, page.targetId, false);
+	let targets = [];
+	try {
+		targets = (await page.cdp.send("Target.getTargets")).targetInfos ?? [];
+	} catch {}
+	const iframes = targets.filter((info) => info.type === "iframe");
+	const owners = [page.targetId];
+	for (let index = 0; index < owners.length && frames.length < 24; index += 1) for (const info of iframes.filter((candidate) => candidate.parentId === owners[index])) {
+		if (owners.includes(info.targetId)) continue;
+		try {
+			await addTree(await attachFrameTarget(page.cdp, info.targetId), info.targetId, true);
+			owners.push(info.targetId);
+		} catch {}
+	}
+	return frames;
+};
+var findFrame = async (page, key) => {
+	const matches = (await listFrames(page)).filter((frame) => frame.key.startsWith(key) || frame.id.toUpperCase().startsWith(key));
+	if (matches.length === 0) throw new Error(`No frame ${key} on this page any more; take a new browser.snapshot`);
+	if (matches.length > 1) throw new Error(`More than one frame starts with ${key}; use more of its id`);
+	return matches[0];
+};
+var frameInputOrigin = async (page, frame) => {
+	const send = (method, params) => page.cdp.sendSession(frame.sessionId, method, params);
+	let x = 0;
+	let y = 0;
+	let frameId = frame.id;
+	let parentId = frame.localParentId;
+	const parents = /* @__PURE__ */ new Map();
+	if (parentId) {
+		const { frameTree } = await send("Page.getFrameTree");
+		walkTree(frameTree, (node, depth) => {
+			parents.set(node.id, depth === 0 ? null : node.parentId ?? null);
+		});
+	}
+	for (let depth = 0; parentId && depth <= MAX_FRAME_DEPTH; depth += 1) {
+		const { backendNodeId } = await send("DOM.getFrameOwner", { frameId });
+		const { model } = await send("DOM.getBoxModel", { backendNodeId });
+		x += model.content[0];
+		y += model.content[1];
+		frameId = parentId;
+		parentId = parents.get(frameId) ?? null;
+	}
+	return {
+		sessionId: frame.sessionId,
+		x,
+		y
+	};
+};
+var evaluateInFrame = async (page, frame, expression) => {
+	const world = await page.cdp.sendSession(frame.sessionId, "Page.createIsolatedWorld", {
+		frameId: frame.id,
+		worldName: WORLD_NAME
+	});
+	const response = await page.cdp.sendSession(frame.sessionId, "Runtime.evaluate", {
+		expression,
+		contextId: world.executionContextId,
+		returnByValue: true,
+		awaitPromise: true
+	});
+	if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || "Frame script failed");
+	return response.result?.value ?? null;
+};
 // src/browser-actions.js
 var OPEN_SETTLE_MS = 3e4;
 var QUIET_MS = 500;
@@ -2713,12 +2843,12 @@ var runPageScript = async (page, expression, signal) => {
 	const { ok: _ok, ...data } = result;
 	return data;
 };
-var clickAt = async (page, x, y, signal) => {
+var clickAt = async (page, x, y, signal, sessionId = page.sessionId) => {
 	for (const [type, buttons] of [
 		["mouseMoved", 0],
 		["mousePressed", 1],
 		["mouseReleased", 0]
-	]) await withAbort(signal, page.cdp.sendSession(page.sessionId, "Input.dispatchMouseEvent", {
+	]) await withAbort(signal, page.cdp.sendSession(sessionId, "Input.dispatchMouseEvent", {
 		type,
 		x,
 		y,
@@ -2726,6 +2856,110 @@ var clickAt = async (page, x, y, signal) => {
 		buttons,
 		clickCount: 1
 	}));
+};
+var clickLocated = async (page, { frame, data }, signal) => {
+	const { x, y, ...rest } = data;
+	if (!frame) {
+		await clickAt(page, x, y, signal);
+		return rest;
+	}
+	const origin = await withAbort(signal, frameInputOrigin(page, frame));
+	await clickAt(page, origin.x + x, origin.y + y, signal, origin.sessionId);
+	return inFrame(frame, rest);
+};
+var runFrameScript = async (page, frame, expression, signal) => {
+	const result = await withAbort(signal, evaluateInFrame(page, frame, expression));
+	if (!result || typeof result !== "object") throw new Error("The frame returned no result");
+	if (result.ok !== true) throw new Error(typeof result.error === "string" ? result.error : "Browser action failed");
+	const { ok: _ok, ...data } = result;
+	return data;
+};
+var SELECTOR_FIELDS = ["selector", "clicked"];
+var inFrame = (frame, data) => {
+	const result = {
+		...data,
+		frame: frame.key
+	};
+	for (const field of SELECTOR_FIELDS) if (typeof result[field] === "string") result[field] = frameSelector(frame.key, result[field]);
+	if (Array.isArray(result.elements)) result.elements = result.elements.map((element) => ({
+		...element,
+		selector: frameSelector(frame.key, element.selector)
+	}));
+	return result;
+};
+var snapshotFrames = async (page, signal) => {
+	const frames = await withAbort(signal, listFrames(page));
+	const results = [];
+	for (const frame of frames.slice(0, 12)) {
+		signal?.throwIfAborted();
+		try {
+			const data = await runFrameScript(page, frame, buildSnapshotScript({
+				maxText: 0,
+				maxElements: 0
+			}), signal);
+			const elements = data.interactiveElementsOnPage ?? 0;
+			const textChars = data.textTotalChars ?? 0;
+			if (elements === 0 && textChars === 0) continue;
+			results.push({
+				selector: frameSelector(frame.key),
+				url: frame.url,
+				elements,
+				textChars
+			});
+		} catch (error) {
+			if (signal?.aborted) throw error;
+		}
+	}
+	return {
+		frames: results,
+		...frames.length > 12 ? {
+			framesTruncated: true,
+			framesOnPage: frames.length
+		} : {}
+	};
+};
+var locate = async (page, parameters, build, signal, { wholeFrame = false } = {}) => {
+	const addressed = parseFrameSelector(parameters.selector);
+	if (!addressed) return {
+		frame: null,
+		data: await runPageScript(page, build(parameters), signal)
+	};
+	if (!addressed.selector && !wholeFrame) throw new Error(`Name an element in the frame, as in frame:${addressed.key} >> #id, from browser.snapshot of frame:${addressed.key}`);
+	const frame = await withAbort(signal, findFrame(page, addressed.key));
+	return {
+		frame,
+		data: await runFrameScript(page, frame, build({
+			...parameters,
+			selector: addressed.selector || void 0
+		}), signal)
+	};
+};
+var runAddressed = async (page, parameters, build, signal, options) => {
+	const { frame, data } = await locate(page, parameters, build, signal, options);
+	return frame ? inFrame(frame, data) : data;
+};
+var clickByText = async (page, parameters, signal) => {
+	try {
+		return {
+			frame: null,
+			data: await runPageScript(page, buildClickScript(parameters), signal)
+		};
+	} catch (error) {
+		if (signal?.aborted || !/No clickable element has the label/.test(error.message)) throw error;
+		const frames = (await withAbort(signal, listFrames(page))).slice(0, 12);
+		const having = [];
+		for (const frame of frames) try {
+			if ((await runFrameScript(page, frame, buildHasLabelScript(parameters), signal)).found) having.push(frame);
+		} catch (frameError) {
+			if (signal?.aborted) throw frameError;
+		}
+		if (having.length === 1) return {
+			frame: having[0],
+			data: await runFrameScript(page, having[0], buildClickScript(parameters), signal)
+		};
+		if (having.length > 1) throw new Error(`${having.length} frames have a clickable element with the label ${parameters.text} (${having.map((frame) => frameSelector(frame.key)).join(", ")}); click it with a selector from browser.snapshot of that frame`);
+		throw error;
+	}
 };
 var readPageInfo = async (page, signal) => {
 	const value = await evaluate(page, "({ url: String(location.href), title: String(document.title || \"\") })", signal);
@@ -2830,10 +3064,13 @@ var createBrowserActions = (runtime) => async (action, parameters, signal) => {
 	};
 	const page = await runtime.agentPage(parameters.tabId);
 	if (action === "browser.snapshot") {
-		const data = await runPageScript(page, buildSnapshotScript(parameters), signal);
+		const scoped = Boolean(parameters.selector);
+		const data = await runAddressed(page, parameters, buildSnapshotScript, signal, { wholeFrame: true });
+		const frames = scoped ? {} : await snapshotFrames(page, signal);
 		const problems = runtime.consoleProblems(page.targetId);
 		return {
 			...data,
+			...frames.frames?.length > 0 ? frames : {},
 			viewport: viewportSummary(runtime.viewport),
 			...problems.length > 0 ? { consoleProblems: problems } : {},
 			tabs: runtime.tabs.map(({ id, title, url, active }) => ({
@@ -2844,15 +3081,11 @@ var createBrowserActions = (runtime) => async (action, parameters, signal) => {
 			}))
 		};
 	}
-	if (action === "browser.click") {
-		const { x, y, ...data } = await runPageScript(page, buildClickScript(parameters), signal);
-		await clickAt(page, x, y, signal);
-		return data;
-	}
-	if (action === "browser.type") return runPageScript(page, buildTypeScript(parameters), signal);
-	if (action === "browser.select") return runPageScript(page, buildSelectScript(parameters), signal);
-	if (action === "browser.scroll") return runPageScript(page, buildScrollScript(parameters), signal);
-	if (action === "browser.inspect") return runPageScript(page, buildInspectScript(parameters), signal);
+	if (action === "browser.click") return clickLocated(page, parameters.selector ? await locate(page, parameters, buildClickScript, signal) : await clickByText(page, parameters, signal), signal);
+	if (action === "browser.type") return runAddressed(page, parameters, buildTypeScript, signal);
+	if (action === "browser.select") return runAddressed(page, parameters, buildSelectScript, signal);
+	if (action === "browser.scroll") return runAddressed(page, parameters, buildScrollScript, signal);
+	if (action === "browser.inspect") return runAddressed(page, parameters, buildInspectScript, signal);
 	if (action === "browser.back") return navigateHistory(page, true, signal);
 	if (action === "browser.forward") return navigateHistory(page, false, signal);
 	if (action === "browser.resize") {

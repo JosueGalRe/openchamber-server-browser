@@ -1,10 +1,20 @@
 import {
   buildClickScript,
+  buildHasLabelScript,
   buildSelectScript,
   buildSnapshotScript,
   buildTypeScript,
 } from "./page-scripts.js";
 import { buildInspectScript, buildQuietScript, buildScrollScript } from "./page-scripts-more.js";
+import {
+  evaluateInFrame,
+  findFrame,
+  frameInputOrigin,
+  frameSelector,
+  listFrames,
+  MAX_FRAMES,
+  parseFrameSelector,
+} from "./frames.js";
 import { viewportSummary } from "./viewports.js";
 
 const OPEN_SETTLE_MS = 30_000;
@@ -59,7 +69,7 @@ const runPageScript = async (page, expression, signal) => {
 
 // A press and release like a user's, so pages that check isTrusted or listen
 // for pointer events respond, and popups count as user-opened.
-const clickAt = async (page, x, y, signal) => {
+const clickAt = async (page, x, y, signal, sessionId = page.sessionId) => {
   for (const [type, buttons] of [
     ["mouseMoved", 0],
     ["mousePressed", 1],
@@ -67,7 +77,7 @@ const clickAt = async (page, x, y, signal) => {
   ]) {
     await withAbort(
       signal,
-      page.cdp.sendSession(page.sessionId, "Input.dispatchMouseEvent", {
+      page.cdp.sendSession(sessionId, "Input.dispatchMouseEvent", {
         type,
         x,
         y,
@@ -76,6 +86,135 @@ const clickAt = async (page, x, y, signal) => {
         clickCount: 1,
       }),
     );
+  }
+};
+
+// Clicks where the element shows: in a frame, its point moves by where the
+// frame lies.
+const clickLocated = async (page, { frame, data }, signal) => {
+  const { x, y, ...rest } = data;
+  if (!frame) {
+    await clickAt(page, x, y, signal);
+    return rest;
+  }
+  const origin = await withAbort(signal, frameInputOrigin(page, frame));
+  await clickAt(page, origin.x + x, origin.y + y, signal, origin.sessionId);
+  return inFrame(frame, rest);
+};
+
+const runFrameScript = async (page, frame, expression, signal) => {
+  const result = await withAbort(signal, evaluateInFrame(page, frame, expression));
+  if (!result || typeof result !== "object") throw new Error("The frame returned no result");
+  if (result.ok !== true)
+    throw new Error(typeof result.error === "string" ? result.error : "Browser action failed");
+  const { ok: _ok, ...data } = result;
+  return data;
+};
+
+// Result fields that name an element by selector, for the frame prefix.
+const SELECTOR_FIELDS = ["selector", "clicked"];
+
+const inFrame = (frame, data) => {
+  const result = { ...data, frame: frame.key };
+  for (const field of SELECTOR_FIELDS) {
+    if (typeof result[field] === "string") result[field] = frameSelector(frame.key, result[field]);
+  }
+  if (Array.isArray(result.elements)) {
+    result.elements = result.elements.map((element) => ({
+      ...element,
+      selector: frameSelector(frame.key, element.selector),
+    }));
+  }
+  return result;
+};
+
+// The frames' part of a snapshot: a short line for each frame with something
+// to read or use. The agent reads a frame's content with its selector.
+const snapshotFrames = async (page, signal) => {
+  const frames = await withAbort(signal, listFrames(page));
+  const results = [];
+  for (const frame of frames.slice(0, MAX_FRAMES)) {
+    signal?.throwIfAborted();
+    try {
+      const data = await runFrameScript(
+        page,
+        frame,
+        buildSnapshotScript({ maxText: 0, maxElements: 0 }),
+        signal,
+      );
+      const elements = data.interactiveElementsOnPage ?? 0;
+      const textChars = data.textTotalChars ?? 0;
+      if (elements === 0 && textChars === 0) continue;
+      results.push({ selector: frameSelector(frame.key), url: frame.url, elements, textChars });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+  return {
+    frames: results,
+    ...(frames.length > MAX_FRAMES ? { framesTruncated: true, framesOnPage: frames.length } : {}),
+  };
+};
+
+// A selector with a frame prefix runs in that frame; `frame:<key>` alone is
+// the frame's whole document, for a snapshot.
+const locate = async (page, parameters, build, signal, { wholeFrame = false } = {}) => {
+  const addressed = parseFrameSelector(parameters.selector);
+  if (!addressed)
+    return { frame: null, data: await runPageScript(page, build(parameters), signal) };
+  if (!addressed.selector && !wholeFrame) {
+    throw new Error(
+      `Name an element in the frame, as in frame:${addressed.key} >> #id, from browser.snapshot of frame:${addressed.key}`,
+    );
+  }
+  const frame = await withAbort(signal, findFrame(page, addressed.key));
+  return {
+    frame,
+    data: await runFrameScript(
+      page,
+      frame,
+      build({ ...parameters, selector: addressed.selector || undefined }),
+      signal,
+    ),
+  };
+};
+
+const runAddressed = async (page, parameters, build, signal, options) => {
+  const { frame, data } = await locate(page, parameters, build, signal, options);
+  return frame ? inFrame(frame, data) : data;
+};
+
+// A label the page does not have may be on a button inside a frame. Only a
+// label that exactly one frame has is clicked there, so a frame the page
+// embeds, such as an ad, cannot take a click meant for another.
+const clickByText = async (page, parameters, signal) => {
+  try {
+    return { frame: null, data: await runPageScript(page, buildClickScript(parameters), signal) };
+  } catch (error) {
+    if (signal?.aborted || !/No clickable element has the label/.test(error.message)) throw error;
+    const frames = (await withAbort(signal, listFrames(page))).slice(0, MAX_FRAMES);
+    const having = [];
+    for (const frame of frames) {
+      try {
+        if ((await runFrameScript(page, frame, buildHasLabelScript(parameters), signal)).found)
+          having.push(frame);
+      } catch (frameError) {
+        if (signal?.aborted) throw frameError;
+      }
+    }
+    if (having.length === 1) {
+      return {
+        frame: having[0],
+        data: await runFrameScript(page, having[0], buildClickScript(parameters), signal),
+      };
+    }
+    if (having.length > 1) {
+      throw new Error(
+        `${having.length} frames have a clickable element with the label ${parameters.text} ` +
+          `(${having.map((frame) => frameSelector(frame.key)).join(", ")}); click it with a selector from browser.snapshot of that frame`,
+      );
+    }
+    throw error;
   }
 };
 
@@ -213,27 +352,31 @@ export const createBrowserActions = (runtime) => async (action, parameters, sign
 
   const page = await runtime.agentPage(parameters.tabId);
   if (action === "browser.snapshot") {
-    const data = await runPageScript(page, buildSnapshotScript(parameters), signal);
+    const scoped = Boolean(parameters.selector);
+    const data = await runAddressed(page, parameters, buildSnapshotScript, signal, {
+      wholeFrame: true,
+    });
+    const frames = scoped ? {} : await snapshotFrames(page, signal);
     const problems = runtime.consoleProblems(page.targetId);
     return {
       ...data,
+      ...(frames.frames?.length > 0 ? frames : {}),
       viewport: viewportSummary(runtime.viewport),
       ...(problems.length > 0 ? { consoleProblems: problems } : {}),
       tabs: runtime.tabs.map(({ id, title, url, active }) => ({ id, title, url, active })),
     };
   }
   if (action === "browser.click") {
-    const { x, y, ...data } = await runPageScript(page, buildClickScript(parameters), signal);
-    await clickAt(page, x, y, signal);
-    return data;
+    const located = parameters.selector
+      ? await locate(page, parameters, buildClickScript, signal)
+      : await clickByText(page, parameters, signal);
+    return clickLocated(page, located, signal);
   }
-  if (action === "browser.type") return runPageScript(page, buildTypeScript(parameters), signal);
-  if (action === "browser.select")
-    return runPageScript(page, buildSelectScript(parameters), signal);
-  if (action === "browser.scroll")
-    return runPageScript(page, buildScrollScript(parameters), signal);
+  if (action === "browser.type") return runAddressed(page, parameters, buildTypeScript, signal);
+  if (action === "browser.select") return runAddressed(page, parameters, buildSelectScript, signal);
+  if (action === "browser.scroll") return runAddressed(page, parameters, buildScrollScript, signal);
   if (action === "browser.inspect")
-    return runPageScript(page, buildInspectScript(parameters), signal);
+    return runAddressed(page, parameters, buildInspectScript, signal);
   if (action === "browser.back") return navigateHistory(page, true, signal);
   if (action === "browser.forward") return navigateHistory(page, false, signal);
 
