@@ -9009,7 +9009,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 			current.authNotice = {
 				origin,
 				rejected,
-				refusal: true,
+				refusalUrl: params.request?.url ?? null,
 				message: authNoticeText({
 					origin: intake?.origin ?? origin,
 					intakeUrl: intake?.url ?? null,
@@ -9043,7 +9043,7 @@ var createBrowserRuntime = ({ chromePath = null, extensions = [], noSandbox = fa
 				current.problems.length = 0;
 				contextMenu.forget(current.sessionId);
 				current.url = event.params.frame.url;
-				if (current.authNotice?.refusal) current.authNotice.refusal = false;
+				if (current.authNotice?.refusalUrl && current.authNotice.refusalUrl === event.params.frame.url) current.authNotice.refusalUrl = null;
 				else current.authNotice = null;
 				refreshNavigation(current);
 			}

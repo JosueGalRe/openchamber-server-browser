@@ -495,8 +495,8 @@ export const createBrowserRuntime = ({
       current.authNotice = {
         origin,
         rejected,
-        // The refusal page commits next, and the notice stays with it.
-        refusal: true,
+        // The refusal page for this address commits next, and the notice stays with it.
+        refusalUrl: params.request?.url ?? null,
         message: authNoticeText({
           // The command names the origin as the store keeps it.
           origin: intake?.origin ?? origin,
@@ -537,7 +537,12 @@ export const createBrowserRuntime = ({
         current.problems.length = 0;
         contextMenu.forget(current.sessionId);
         current.url = event.params.frame.url;
-        if (current.authNotice?.refusal) current.authNotice.refusal = false;
+        // A navigation that left before its refusal page committed takes the notice along.
+        if (
+          current.authNotice?.refusalUrl &&
+          current.authNotice.refusalUrl === event.params.frame.url
+        )
+          current.authNotice.refusalUrl = null;
         else current.authNotice = null;
         void refreshNavigation(current);
       }
