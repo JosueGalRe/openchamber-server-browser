@@ -7175,8 +7175,9 @@ var closeGracefully = async (endpoint, exited) => {
 	await Promise.race([exited, wait(1500)]);
 	cdp.close();
 };
-var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3, keptProfile = null, proxyServer = null } = {}) => {
+var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = false, startupTimeoutMs = 15e3, failureHoldMs = 5e3, keptProfile = null, proxyServer = null } = {}) => {
 	let launchPromise = null;
+	let failedAt = null;
 	let child = null;
 	let profileDir = null;
 	let result = null;
@@ -7266,8 +7267,9 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 		child.once("error", (error) => {
 			exitError = /* @__PURE__ */ new Error(`Chrome failed to spawn: ${error.message}`);
 		});
+		const launched = child;
 		child.once("exit", (code, signal) => {
-			if (closed) return;
+			if (closed || child !== launched) return;
 			if (!result) exitError = /* @__PURE__ */ new Error(`Chrome exited during startup (code ${code ?? "null"}, signal ${signal ?? "none"})`);
 			else for (const listener of exitListeners) listener({
 				code,
@@ -7308,9 +7310,17 @@ var createChromeProcess = ({ chromePath = null, extensions = [], noSandbox = fal
 		ensure() {
 			if (closed) return Promise.reject(/* @__PURE__ */ new Error("Chrome process manager is closed"));
 			if (result) return Promise.resolve(result);
+			if (failedAt !== null && Date.now() - failedAt >= failureHoldMs) {
+				launchPromise = null;
+				failedAt = null;
+			}
 			if (!launchPromise) launchPromise = launch().catch(async (error) => {
 				killChild();
-				await removeProfile();
+				try {
+					await removeProfile();
+				} finally {
+					failedAt = Date.now();
+				}
 				throw error;
 			});
 			return launchPromise;

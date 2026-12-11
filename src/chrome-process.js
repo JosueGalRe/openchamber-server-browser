@@ -435,10 +435,13 @@ export const createChromeProcess = ({
   extensions = [],
   noSandbox = false,
   startupTimeoutMs = 15_000,
+  failureHoldMs = 5_000,
   keptProfile = null,
   proxyServer = null,
 } = {}) => {
   let launchPromise = null;
+  // When the failed start's clean-up finished; null while a start runs or none failed.
+  let failedAt = null;
   let child = null;
   let profileDir = null;
   let result = null;
@@ -546,8 +549,10 @@ export const createChromeProcess = ({
     child.once("error", (error) => {
       exitError = new Error(`Chrome failed to spawn: ${error.message}`);
     });
+    const launched = child;
     child.once("exit", (code, signal) => {
-      if (closed) return;
+      // A failed start's child can exit after a later start has taken over.
+      if (closed || child !== launched) return;
       if (!result)
         exitError = new Error(
           `Chrome exited during startup (code ${code ?? "null"}, signal ${signal ?? "none"})`,
@@ -584,10 +589,20 @@ export const createChromeProcess = ({
     ensure() {
       if (closed) return Promise.reject(new Error("Chrome process manager is closed"));
       if (result) return Promise.resolve(result);
+      // Actions queued behind a failed start reach here right after it and get its failure at once;
+      // a later call forgets it and starts Chrome again.
+      if (failedAt !== null && Date.now() - failedAt >= failureHoldMs) {
+        launchPromise = null;
+        failedAt = null;
+      }
       if (!launchPromise) {
         launchPromise = launch().catch(async (error) => {
           killChild();
-          await removeProfile();
+          try {
+            await removeProfile();
+          } finally {
+            failedAt = Date.now();
+          }
           throw error;
         });
       }
