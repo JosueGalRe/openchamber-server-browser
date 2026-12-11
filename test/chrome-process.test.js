@@ -374,6 +374,89 @@ exit 1
   },
 );
 
+const failure = (promise) =>
+  promise.then(
+    () => assert.fail("Chrome should not have started"),
+    (error) => error,
+  );
+
+test(
+  "launches Chrome again after a start that failed, instead of returning the same failure",
+  { skip: process.platform === "win32" && "the stand-in Chrome is a shell script" },
+  async (context) => {
+    // Given a Chrome path that is not executable, so the first start fails.
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-retry-")));
+    context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+    const chrome = path.join(root, "chrome");
+    fs.writeFileSync(chrome, "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+    const manager = createChromeProcess({ chromePath: chrome, failureHoldMs: 0 });
+    const first = await failure(manager.ensure());
+    assert.match(first.message, /is not an executable Chrome or Chromium binary/);
+
+    // When the cause is fixed and Chrome is asked for again, then it is launched again,
+    // and the answer is the new failure, not the first one.
+    fs.chmodSync(chrome, 0o755);
+    const second = await failure(manager.ensure());
+    assert.notEqual(second, first);
+    assert.equal(second.message, "Chrome exited during startup (code 1, signal none)");
+  },
+);
+
+// A stand-in Chrome that records each start and exits at once, as a Chrome that cannot start does.
+const failingChrome = (context) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "server-browser-hold-")));
+  context.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
+  const chrome = path.join(root, "chrome");
+  fs.writeFileSync(
+    chrome,
+    `#!/bin/sh
+[ "$1" = --version ] && exit 1
+echo started >> "$0.starts"
+exit 1
+`,
+    { mode: 0o755 },
+  );
+  return {
+    chrome,
+    starts: () => fs.readFileSync(`${chrome}.starts`, "utf8").split("\n").length - 1,
+  };
+};
+
+test(
+  "gives a call right after a failed start the same failure, without starting Chrome again",
+  { skip: process.platform === "win32" && "the stand-in Chrome is a shell script" },
+  async (context) => {
+    // Given a Chrome whose start failed.
+    const { chrome, starts } = failingChrome(context);
+    const manager = createChromeProcess({ chromePath: chrome });
+    const first = await failure(manager.ensure());
+    assert.equal(first.message, "Chrome exited during startup (code 1, signal none)");
+
+    // When Chrome is asked for again at once, as an action queued behind that start does,
+    // then the same failure comes back and Chrome is not started again.
+    const second = await failure(manager.ensure());
+    assert.equal(second, first);
+    assert.equal(starts(), 1);
+  },
+);
+
+test(
+  "starts Chrome again for a call after the hold on a failed start is over",
+  { skip: process.platform === "win32" && "the stand-in Chrome is a shell script" },
+  async (context) => {
+    // Given a Chrome whose start failed, and a short hold.
+    const { chrome, starts } = failingChrome(context);
+    const manager = createChromeProcess({ chromePath: chrome, failureHoldMs: 50 });
+    const first = await failure(manager.ensure());
+
+    // When Chrome is asked for after the hold, then it is started again and the failure is new.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const second = await failure(manager.ensure());
+    assert.notEqual(second, first);
+    assert.equal(starts(), 2);
+  },
+);
+
 test("tells branded Google Chrome, which ignores extension flags, from builds that honor them", () => {
   assert.equal(ignoresExtensionFlags("Google Chrome 156.0.8078.73 \n"), true);
   assert.equal(ignoresExtensionFlags("Google Chrome 136.0.7103.113"), false);
