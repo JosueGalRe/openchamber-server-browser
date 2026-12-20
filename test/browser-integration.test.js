@@ -272,6 +272,22 @@ const startWebFixture = async () => {
       );
       return;
     }
+    if (request.url === "/twins") {
+      const nest = (inner) => `${"<div>".repeat(6)}${inner}${"</div>".repeat(6)}`;
+      response.end(
+        html(
+          `
+        ${nest(`<button onclick="document.querySelector('#output').textContent = 'Keep clicked'">Keep</button>`)}
+        ${nest(`<button onclick="document.querySelector('#output').textContent = 'Delete clicked'">Delete</button>`)}
+        <input class="field" aria-label="First field"><input class="field" aria-label="Second field">
+        <select class="pick"><option>One</option></select><select class="pick"><option>One</option></select>
+        <div id="output">Waiting</div>
+      `,
+          "Twins",
+        ),
+      );
+      return;
+    }
     response.end(
       html(
         `
@@ -394,6 +410,53 @@ test(
     assert.equal("x" in clicked, false);
     assert.match(trusted.text, /trusted true/);
     assert.doesNotMatch(after.text, /clicked through/);
+  },
+);
+
+test(
+  "acts only on the one element a selector names, and gives back that selector",
+  { skip: chromePath ? false : "Chrome is unavailable" },
+  async (context) => {
+    // Given two buttons whose six nearest levels look alike, so that a path of
+    // tags re-derived from the second one also matches the first.
+    const web = await startWebFixture();
+    context.onTestFinished(() => close(web.server));
+    const runtime = createBrowserRuntime({ chromePath, allowedOrigins: [web.origin] });
+    context.onTestFinished(() => runtime.close());
+    await runtime.perform("browser.open", { url: `${web.origin}/twins` });
+    const output = async () =>
+      (await runtime.perform("browser.snapshot", { selector: "#output" })).text.trim();
+    const alike = "div > div > div > div > div > button";
+
+    // When a selector matches two elements, then the action fails and the page stays as it was.
+    await assert.rejects(
+      runtime.perform("browser.click", { selector: alike }),
+      /2 elements match div > div > div > div > div > button/,
+    );
+    await assert.rejects(
+      runtime.perform("browser.type", { selector: ".field", value: "Ada" }),
+      /2 elements match \.field/,
+    );
+    await assert.rejects(
+      runtime.perform("browser.select", { selector: ".pick", label: "One" }),
+      /2 elements match \.pick/,
+    );
+    assert.equal(await output(), "Waiting");
+
+    // When the agent clicks the second button by its selector from the snapshot,
+    // then the click lands on it, and the result gives back the selector given.
+    const { elements } = await runtime.perform("browser.snapshot", {});
+    const keep = elements.find((element) => element.label === "Keep");
+    const remove = elements.find((element) => element.label === "Delete");
+    assert.notEqual(remove.selector, alike);
+    assert.notEqual(remove.selector, keep.selector);
+    const clicked = await runtime.perform("browser.click", { selector: remove.selector });
+    assert.equal(clicked.clicked, remove.selector);
+    assert.equal(clicked.label, "Delete");
+    assert.equal(await output(), "Delete clicked");
+    const field = 'input[aria-label="Second field"]';
+    const typed = await runtime.perform("browser.type", { selector: field, value: "Ada" });
+    assert.equal(typed.selector, field);
   },
 );
 
