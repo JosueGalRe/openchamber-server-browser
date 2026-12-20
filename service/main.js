@@ -3119,6 +3119,7 @@ var navigateHistory = async (page, goingBack, signal) => {
 	return readPageInfo(page, signal);
 };
 var createBrowserActions = (runtime) => async (action, parameters, signal) => {
+	if (parameters?.ref != null) throw new Error("This browser names elements by selector, not by ref: use the element's selector from browser.snapshot");
 	if (action === "browser.open") {
 		const url = new URL(parameters.url);
 		if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Open an absolute http(s) URL");
@@ -3169,7 +3170,10 @@ var createBrowserActions = (runtime) => async (action, parameters, signal) => {
 			}))
 		};
 	}
-	if (action === "browser.click") return clickLocated(page, parameters.selector ? await locate(page, parameters, buildClickScript, signal) : await clickByText(page, parameters, signal), signal);
+	if (action === "browser.click") {
+		if (!parameters.selector && !String(parameters.text ?? "").trim()) throw new Error("Name the element to click: its selector from browser.snapshot, or the label of a link or button as text");
+		return clickLocated(page, parameters.selector ? await locate(page, parameters, buildClickScript, signal) : await clickByText(page, parameters, signal), signal);
+	}
 	if (action === "browser.type") return runAddressed(page, parameters, buildTypeScript, signal);
 	if (action === "browser.select") return runAddressed(page, parameters, buildSelectScript, signal);
 	if (action === "browser.scroll") return runAddressed(page, parameters, buildScrollScript, signal);

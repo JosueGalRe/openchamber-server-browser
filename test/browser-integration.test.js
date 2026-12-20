@@ -441,6 +441,15 @@ test(
       runtime.perform("browser.select", { selector: ".pick", label: "One" }),
       /2 elements match \.pick/,
     );
+
+    // When the agent names no element, or names one by a ref, which this browser
+    // hands out none of, then nothing is clicked either.
+    await assert.rejects(runtime.perform("browser.click", { ref: "e1" }), /not by ref/);
+    await assert.rejects(runtime.perform("browser.click", {}), /Name the element to click/);
+    await assert.rejects(
+      runtime.perform("browser.click", { text: " " }),
+      /Name the element to click/,
+    );
     assert.equal(await output(), "Waiting");
 
     // When the agent clicks the second button by its selector from the snapshot,
