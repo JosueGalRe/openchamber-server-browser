@@ -2330,6 +2330,21 @@ var HELPERS = `
   var unique = function (selector) {
     try { return document.querySelectorAll(selector).length === 1; } catch { return false; }
   };
+  // The one element a selector names. An action fails on several as on none,
+  // since the first of several can be another element than the agent meant.
+  var only = function (selector) {
+    var found;
+    try { found = document.querySelectorAll(selector); }
+    catch { return { error: 'Invalid selector: ' + selector }; }
+    if (found.length === 0) return { error: 'No element matches ' + selector };
+    if (found.length > 1) {
+      return { error: found.length + ' elements match ' + selector + '; name one, as with its selector from browser.snapshot' };
+    }
+    return { element: found[0] };
+  };
+  // A selector that matches the element and no other: its id or a naming
+  // attribute, or else the path of tags up from it, as far as it takes to name
+  // it alone, to an ancestor with an id of its own, or to the root.
   var cssPath = function (element) {
     var tag = element.tagName.toLowerCase();
     if (element.id) {
@@ -2344,17 +2359,21 @@ var HELPERS = `
       if (unique(byAttr)) return byAttr;
     }
     var parts = [];
-    var node = element;
-    for (var depth = 0; node && node.nodeType === 1 && depth < 6; depth += 1) {
+    for (var node = element; node && node.nodeType === 1; node = node.parentElement) {
+      if (node !== element && node.id && unique('#' + CSS.escape(node.id))) {
+        parts.unshift('#' + CSS.escape(node.id));
+        break;
+      }
       var part = node.tagName.toLowerCase();
       var parent = node.parentElement;
-      if (!parent) { parts.unshift(part); break; }
-      var siblings = Array.prototype.filter.call(parent.children, function (child) {
-        return child.tagName === node.tagName;
-      });
-      if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+      if (parent) {
+        var siblings = Array.prototype.filter.call(parent.children, function (child) {
+          return child.tagName === node.tagName;
+        });
+        if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+      }
       parts.unshift(part);
-      node = parent;
+      if (unique(parts.join(' > '))) break;
     }
     return parts.join(' > ');
   };
@@ -2463,9 +2482,9 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
   var labelText = ${JSON.stringify(text ?? "")};
   var target = null;
   if (selector) {
-    try { target = document.querySelector(selector); }
-    catch { return { ok: false, error: 'Invalid selector: ' + selector }; }
-    if (!target) return { ok: false, error: 'No element matches ' + selector };
+    var named = only(selector);
+    if (named.error) return { ok: false, error: named.error };
+    target = named.element;
   } else {
     target = findByText(labelText);
     if (!target) return { ok: false, error: 'No clickable element has the label ' + labelText };
@@ -2488,7 +2507,7 @@ var buildClickScript = ({ selector, text }) => wrapPageScript(`
       var cover = hit ? cssPath(hit) + (label(hit) ? ' ("' + label(hit) + '")' : '') : 'something outside the page';
       return { ok: false, error: 'The element is covered by ' + cover + '. Close or move what covers it, then click again.' };
     }
-    return { ok: true, x: x, y: y, clicked: cssPath(target), label: label(target), url: String(location.href) };
+    return { ok: true, x: x, y: y, clicked: selector || cssPath(target), label: label(target), url: String(location.href) };
   })();
 `);
 var FRAME_POINT_FUNCTION = `function (x, y, prefix) {
@@ -2528,10 +2547,9 @@ var buildHasLabelScript = ({ text }) => wrapPageScript(`
 var buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
   var selector = ${JSON.stringify(selector)};
   var value = ${JSON.stringify(value)};
-  var target = null;
-  try { target = document.querySelector(selector); }
-  catch { return { ok: false, error: 'Invalid selector: ' + selector }; }
-  if (!target) return { ok: false, error: 'No element matches ' + selector };
+  var named = only(selector);
+  if (named.error) return { ok: false, error: named.error };
+  var target = named.element;
   var editable = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
   if (!editable) return { ok: false, error: selector + ' is not a text field' };
   if (target.disabled === true || target.readOnly === true) return { ok: false, error: 'Field is not editable' };
@@ -2550,7 +2568,7 @@ var buildTypeScript = ({ selector, value, submit }) => wrapPageScript(`
     target.dispatchEvent(new KeyboardEvent('keyup', event));
     if (target.form && typeof target.form.requestSubmit === 'function') target.form.requestSubmit();
   }
-  return { ok: true, selector: cssPath(target), url: String(location.href) };
+  return { ok: true, selector: selector, url: String(location.href) };
 `);
 var buildSelectScript = ({ selector, label, value }) => {
 	const byLabel = typeof label === "string";
@@ -2560,10 +2578,9 @@ var buildSelectScript = ({ selector, label, value }) => {
   var criterion = ${JSON.stringify(criterion)};
   var wanted = ${JSON.stringify(byLabel ? label : value ?? "")};
   if (!criterion) return { ok: false, error: 'browser.select requires exactly one of label or value' };
-  var target = null;
-  try { target = document.querySelector(selector); }
-  catch { return { ok: false, error: 'Invalid selector: ' + selector }; }
-  if (!target) return { ok: false, error: 'No element matches ' + selector };
+  var named = only(selector);
+  if (named.error) return { ok: false, error: named.error };
+  var target = named.element;
   if (!(target instanceof HTMLSelectElement)) return { ok: false, error: selector + ' is not a native HTML select' };
   if (isOptionDisabled(target)) return { ok: false, error: 'The select ' + selector + ' is disabled' };
   if (target.multiple) return { ok: false, error: 'Multiple selects are not supported for browser.select' };
@@ -2583,7 +2600,7 @@ var buildSelectScript = ({ selector, label, value }) => {
   }
   target.dispatchEvent(new Event('input', { bubbles: true }));
   target.dispatchEvent(new Event('change', { bubbles: true }));
-  return { ok: true, selector: cssPath(target), label: selectOptionLabel(match), value: String(target.value), url: String(location.href) };
+  return { ok: true, selector: selector, label: selectOptionLabel(match), value: String(target.value), url: String(location.href) };
 `);
 };
 // src/page-scripts-more.js
@@ -3102,6 +3119,7 @@ var navigateHistory = async (page, goingBack, signal) => {
 	return readPageInfo(page, signal);
 };
 var createBrowserActions = (runtime) => async (action, parameters, signal) => {
+	if (parameters?.ref != null) throw new Error("This browser names elements by selector, not by ref: use the element's selector from browser.snapshot");
 	if (action === "browser.open") {
 		const url = new URL(parameters.url);
 		if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Open an absolute http(s) URL");
@@ -3152,7 +3170,10 @@ var createBrowserActions = (runtime) => async (action, parameters, signal) => {
 			}))
 		};
 	}
-	if (action === "browser.click") return clickLocated(page, parameters.selector ? await locate(page, parameters, buildClickScript, signal) : await clickByText(page, parameters, signal), signal);
+	if (action === "browser.click") {
+		if (!parameters.selector && !String(parameters.text ?? "").trim()) throw new Error("Name the element to click: its selector from browser.snapshot, or the label of a link or button as text");
+		return clickLocated(page, parameters.selector ? await locate(page, parameters, buildClickScript, signal) : await clickByText(page, parameters, signal), signal);
+	}
 	if (action === "browser.type") return runAddressed(page, parameters, buildTypeScript, signal);
 	if (action === "browser.select") return runAddressed(page, parameters, buildSelectScript, signal);
 	if (action === "browser.scroll") return runAddressed(page, parameters, buildScrollScript, signal);

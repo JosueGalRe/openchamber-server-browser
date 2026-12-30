@@ -314,6 +314,13 @@ const navigateHistory = async (page, goingBack, signal) => {
 };
 
 export const createBrowserActions = (runtime) => async (action, parameters, signal) => {
+  // OpenChamber's tool offers refs, which its built-in browser hands out. This
+  // browser hands out none, so a ref names no element here.
+  if (parameters?.ref != null) {
+    throw new Error(
+      "This browser names elements by selector, not by ref: use the element's selector from browser.snapshot",
+    );
+  }
   if (action === "browser.open") {
     const url = new URL(parameters.url);
     if (url.protocol !== "http:" && url.protocol !== "https:")
@@ -368,6 +375,12 @@ export const createBrowserActions = (runtime) => async (action, parameters, sign
     };
   }
   if (action === "browser.click") {
+    // An empty label is part of every label, so it would click the page's first link or button.
+    if (!parameters.selector && !String(parameters.text ?? "").trim()) {
+      throw new Error(
+        "Name the element to click: its selector from browser.snapshot, or the label of a link or button as text",
+      );
+    }
     const located = parameters.selector
       ? await locate(page, parameters, buildClickScript, signal)
       : await clickByText(page, parameters, signal);
